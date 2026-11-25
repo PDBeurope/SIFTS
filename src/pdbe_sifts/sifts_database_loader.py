@@ -19,8 +19,8 @@ def run():
     ``finally`` block regardless of errors.
 
     Command-line arguments:
-        -i / --input-dir: Root directory containing per-entry ``sifts/``
-            subdirectories with CSV files.
+        -i / --input-dir: Directory containing the ``*_seg.csv.gz`` and
+            ``*_res.csv.gz`` files written by the segment generation pipeline.
         -d / --duckdb: Path to the DuckDB file whose ``sifts_xref_segment``
             and ``sifts_xref_residue`` tables are to be reloaded.
     """
@@ -31,7 +31,10 @@ def run():
         "-i",
         "--input-dir",
         required=True,
-        help="Root directory containing per-entry sifts/ subdirectories with CSV files.",
+        help=(
+            "Directory containing the {entry}_seg.csv.gz and "
+            "{entry}_res.csv.gz files written by the segments command."
+        ),
     )
     parser.add_argument(
         "-d",

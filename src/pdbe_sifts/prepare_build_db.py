@@ -6,9 +6,8 @@ import shutil
 from pathlib import Path
 from typing import TextIO
 
-import requests
-
 from pdbe_sifts.base.log import logger
+from pdbe_sifts.base.utils import download_file_from_url
 
 DEFAULT_UNIPROT_SWISSPROT_FASTA_URL = (
     "https://ftp.uniprot.org/pub/databases/uniprot/current_release/"
@@ -72,7 +71,7 @@ def _prepare_fasta(
         )
         return output_path
 
-    _download_file(DEFAULT_UNIPROT_SWISSPROT_FASTA_URL, output_path)
+    download_file_from_url(DEFAULT_UNIPROT_SWISSPROT_FASTA_URL, output_path)
     return output_path
 
 
@@ -152,13 +151,3 @@ def _copy_fasta(input_path: Path, output_path: Path) -> None:
         output_path.open("w", encoding="utf-8") as output_handle,
     ):
         shutil.copyfileobj(input_handle, output_handle)
-
-
-def _download_file(url: str, output_path: Path) -> None:
-    logger.info("Downloading %s to %s", url, output_path)
-    with requests.get(url, stream=True, timeout=60) as response:
-        response.raise_for_status()
-        with output_path.open("wb") as out_handle:
-            for chunk in response.iter_content(chunk_size=1024 * 1024):
-                if chunk:
-                    out_handle.write(chunk)

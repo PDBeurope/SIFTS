@@ -58,7 +58,7 @@ class ExportSIFTSTommCIF:
         """Initialise the SIFTS-to-mmCIF exporter.
 
         Args:
-            input_cif (str | Path): Path to the input ``*_updated.cif.gz`` file.
+            input_cif (str | Path): Path to the input mmCIF file (``.cif`` or ``.cif.gz``).
             output_dir (str | Path): Directory where output mmCIF files will be
                 written.
             sifts_csv_dir (str | Path | None): Directory containing pre-computed
@@ -84,6 +84,21 @@ class ExportSIFTSTommCIF:
         )
         self.track_changes = track_changes
         self.prev_run_dir = prev_run_dir
+
+    def close(self) -> None:
+        """Close the DuckDB connection, if one is open.
+
+        Safe to call more than once.
+        """
+        if self.conn is not None:
+            self.conn.close()
+            self.conn = None
+
+    def __enter__(self) -> "ExportSIFTSTommCIF":
+        return self
+
+    def __exit__(self, *exc_info) -> None:
+        self.close()
 
     def _check_mmcif_output(self, infile, outfile):
         """Verify that the output mmCIF file is at least as large as the input.
@@ -485,7 +500,7 @@ def run():
     Command-line arguments:
         --entry: Optional PDB entry ID.  Derived from ``_entry.id`` in the CIF
             when omitted.
-        -i / --input-cif: Path to the input ``*_updated.cif.gz`` file.
+        -i / --input-cif: Path to the input mmCIF file (``.cif`` or ``.cif.gz``).
         -o / --output-dir: Directory for output files.
         -s / --sifts-csv-dir: Optional directory containing CSV SIFTS data.
         -d / --db-conn-str: DuckDB file path.
@@ -505,7 +520,7 @@ def run():
         "-i",
         "--input-cif",
         required=True,
-        help="Input CIF file to process (*_updated.cif.gz)",
+        help="Input mmCIF file to process (.cif / .cif.gz)",
     )
     parser.add_argument(
         "-o",
@@ -558,18 +573,15 @@ def run():
         entry_id = validate_entry_id(raw_id)
 
     track_changes = not args.no_track_changes
-    obj = ExportSIFTSTommCIF(
+    with ExportSIFTSTommCIF(
         args.input_cif,
         args.output_dir,
         args.sifts_csv_dir,
         args.db_conn_str,
         track_changes,
         args.prev_run_dir,
-    )
-    try:
+    ) as obj:
         obj.process_entry(entry_id)
-    finally:
-        obj.conn.close()
 
 
 if __name__ == "__main__":

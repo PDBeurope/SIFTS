@@ -25,7 +25,7 @@ from pymmseqs.config.createindex_config import CreateIndexConfig
 from pymmseqs.config.createtaxdb_config import CreateTaxDBConfig
 
 from pdbe_sifts.base.log import logger
-from pdbe_sifts.base.paths import get_conf_mmseqs_index_subset
+from pdbe_sifts.config import get_conf_mmseqs_index_subset
 from pdbe_sifts.sequence_match.database import ToolDatabase
 from pdbe_sifts.sequence_match.makeblastdb import MakeBlastDb
 

@@ -101,8 +101,9 @@ class XRefResidue(NamedTuple):
         dbentry_id: Internal database entry identifier.
         accession: UniProt accession.
         name: UniProt entry name.
-        type: Residue type label (e.g. ``"Natural"``, ``"Insertion"``,
-            ``"Modified"``, ``"Chromophore"``).
+        type: Annotation type from ``_struct_ref_seq_dif`` (e.g.
+            ``"Engineered mutation"``, ``"Expression tag"``, ``"Insertion"``);
+            ``None`` for residues without an annotation.
         unp_one_letter_code: UniProt residue (one-letter code).
         pdb_one_letter_code: PDB residue (one-letter code; ``"X"`` if modified).
         chem_comp_id: Three-letter CCD code (e.g. ``"ALA"``, ``"MSE"``).

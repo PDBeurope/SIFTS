@@ -1,0 +1,10 @@
+{#- Link to the function's source on GitHub instead of embedding it. -#}
+{% extends "_base/function.html.jinja" %}
+
+{% block source scoped %}
+  {% if function.source_link %}
+    <p class="mkdocstrings-source-link">
+      <a href="{{ function.source_link }}">Source code</a> in <code>{{ function|source_location }}</code>
+    </p>
+  {% endif %}
+{% endblock source %}

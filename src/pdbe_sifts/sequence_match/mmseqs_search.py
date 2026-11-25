@@ -18,7 +18,7 @@ from pathlib import Path
 from pymmseqs.config.easy_search_config import EasySearchConfig
 
 from pdbe_sifts.base.log import logger
-from pdbe_sifts.base.paths import (
+from pdbe_sifts.config import (
     get_conf_mmseqs_alignment_mode,
     get_conf_mmseqs_db_load_mode,
     get_conf_mmseqs_min_seq_id,

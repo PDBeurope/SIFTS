@@ -1,10 +1,10 @@
 [build-system]
-requires = ["setuptools>=68", "wheel"]
+requires = ["setuptools>=68", "setuptools-scm>=8", "wheel"]
 build-backend = "setuptools.build_meta"
 
 [project]
 name = "pdbe_sifts"
-version = "1.1.0"
+dynamic = ["version"]
 description = "Python package to run SIFTS from EMBL-EBI locally."
 readme = "README.md"
 requires-python = ">=3.10"
@@ -27,10 +27,8 @@ dependencies = [
     "pandas>=2.2",
     "pymmseqs>=1.2",
     "coloredlogs>=15.0",
-    "pyyaml>=6.0",
     "scikit-learn>=1.5",
     "ete4>=4.1",
-    "omegaconf>=2.3,<3",
     "gemmi>=0.7",
     "duckdb>=1.1",
     "python-dateutil>=2.9",
@@ -59,13 +57,26 @@ package-dir = {"" = "src"}
 where = ["src"]
 
 [tool.setuptools.package-data]
-pdbe_sifts = ["data/*.csv", "data/*.pkl.gz", "data/*.yaml"]
+pdbe_sifts = ["data/*.csv", "data/*.pkl.gz"]
+
+[tool.setuptools_scm]
+# The version comes from the latest git tag (vX.Y.Z). Used when git metadata
+# is unavailable, e.g. in a source archive without .git, and
+# SETUPTOOLS_SCM_PRETEND_VERSION is not set.
+fallback_version = "0.0.0"
 
 [project.scripts]
 pdbe_sifts = "pdbe_sifts.cli:main"
 
 [project.optional-dependencies]
-dev = ["pytest>=8", "pytest-mock>=3", "ruff>=0.4", "pre-commit>=3.0", "ipython>=8"]
+dev = [
+    "pytest>=8",
+    "pytest-mock>=3",
+    "ruff>=0.4",
+    "pre-commit>=3.0",
+    "ipython>=8",
+    "jupyterlab>=4",
+]
 docs = [
     "mkdocs>=1.6",
     "mkdocs-material>=9.5",
@@ -124,4 +135,5 @@ blast = "*"
 # Build tools for the editable install
 pip = "*"
 setuptools = ">=68"
+setuptools-scm = ">=8"
 wheel = "*"

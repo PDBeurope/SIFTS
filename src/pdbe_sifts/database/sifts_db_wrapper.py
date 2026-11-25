@@ -175,8 +175,8 @@ class SiftsDB:
         ``sifts_xref_residue`` in one pass each.
 
         Args:
-            input_dir: Root directory that contains the per-entry
-                ``sifts/`` sub-directories produced by the segment generation
+            input_dir: Directory containing the ``*_seg.csv.gz`` and
+                ``*_res.csv.gz`` files written by the segment generation
                 pipeline.
         """
         base = str(Path(input_dir))

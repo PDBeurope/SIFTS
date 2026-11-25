@@ -11,6 +11,7 @@ site/
 cache/
 database/
 output/
+.sifts/
 
 # pre-commit cache (local, not shared)
 .pre-commit-cache/

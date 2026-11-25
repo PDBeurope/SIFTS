@@ -48,6 +48,10 @@ jobs:
         os: [ubuntu-latest, macos-latest]
     steps:
       - uses: actions/checkout@v7
+        with:
+          # Full history and tags, so setuptools-scm can derive the version
+          # from the latest tag
+          fetch-depth: 0
 
       - uses: ./.github/actions/setup-env
 

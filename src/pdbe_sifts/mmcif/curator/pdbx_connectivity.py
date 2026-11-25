@@ -132,7 +132,7 @@ class GapConnectivityChecker:
 
         Args:
             pdbx_mmcif_file: Path to the mmCIF file.
-            alignments: List of result dicts as returned by
+            results: List of result dicts as returned by
                 :func:`~pdbe_sifts.seq2seq.run_all` — one dict per
                 ``(entity_id, chain_id)`` pair, each containing at minimum
                 ``"entity_id"``, ``"chain_id"``, and ``"alignments"`` keys.
@@ -690,7 +690,7 @@ class GapConnectivityChecker:
             * ``original``  (:class:`str`) — gapped coordinate string before any fix.
             * ``corrected`` (:class:`str`) — final string after all cascaded fixes.
             * ``n_iter``    (:class:`int`) — number of passes that produced at
-              least one fix (``0`` means no fixes were needed).
+                least one fix (``0`` means no fixes were needed).
 
         Raises:
             RuntimeError: If :meth:`process_alignments` has not been called.

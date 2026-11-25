@@ -1,17 +1,11 @@
 import argparse
-import os
+from dataclasses import replace
 from importlib.metadata import PackageNotFoundError
 from importlib.metadata import version as metadata_version
 from pathlib import Path
 
-from pdbe_sifts import __version__
+from pdbe_sifts import config
 from pdbe_sifts.base.log import logger
-from pdbe_sifts.config import (
-    _USER_CONFIG_FILE,
-    init_config,
-    load_config,
-    set_unp_pdb_xrefs_path,
-)
 
 
 def _mapping_fasta_path(value: str) -> Path:
@@ -24,168 +18,241 @@ def _mapping_fasta_path(value: str) -> Path:
     return path
 
 
+def _float_in_range(low: float, high: float):
+    """Return an argparse type that accepts a float in [low, high]."""
+
+    def parse(value: str) -> float:
+        try:
+            number = float(value)
+        except ValueError:
+            raise argparse.ArgumentTypeError(f"not a number: {value}") from None
+        if not low <= number <= high:
+            raise argparse.ArgumentTypeError(
+                f"must be between {low} and {high}, got {value}"
+            )
+        return number
+
+    return parse
+
+
+# argparse dest -> field of config.Settings / MmseqsSettings / BlastpSettings.
+# Flags default to None, which means "not given": the value in Settings stays.
+_FLAG_TO_SETTING = {
+    "output_path": "target_db",  # build_db -o
+    "db_file": "target_db",  # sequence_match -d
+}
+_FLAG_TO_MMSEQS = {
+    "mmseqs_sensitivity": "sensitivity",
+    "mmseqs_min_seq_id": "min_seq_id",
+    "mmseqs_db_load_mode": "db_load_mode",
+    "mmseqs_prefilter_mode": "prefilter_mode",
+    "mmseqs_index_subset": "index_subset",
+}
+_FLAG_TO_BLASTP = {
+    "blastp_evalue": "evalue",
+}
+
+
+def _picked(args: argparse.Namespace, mapping: dict[str, str]) -> dict:
+    """Return the settings for flags this subcommand defines and the user set."""
+    return {
+        field: value
+        for flag, field in mapping.items()
+        if (value := getattr(args, flag, None)) is not None
+    }
+
+
+def _configure_from_args(args: argparse.Namespace) -> config.Settings:
+    """Apply --base-dir and any setting overrides given on the command line."""
+    current = config.get_settings()
+    overrides = _picked(args, _FLAG_TO_SETTING)
+    if mmseqs := _picked(args, _FLAG_TO_MMSEQS):
+        overrides["mmseqs"] = replace(current.mmseqs, **mmseqs)
+    if blastp := _picked(args, _FLAG_TO_BLASTP):
+        overrides["blastp"] = replace(current.blastp, **blastp)
+    return config.configure(base_dir=args.base_dir or Path.cwd(), **overrides)
+
+
+def _required_group(
+    parser: argparse.ArgumentParser,
+) -> argparse._ArgumentGroup:
+    """Return *parser*'s "Required arguments" group, creating it if needed.
+
+    argparse lists every flag under "options" even when it is required, so
+    required flags go in this group instead. It is placed right after the
+    positional arguments, so they come first in --help and in docs/cli.md.
+    """
+    for group in parser._action_groups:
+        if group.title == "Required arguments":
+            return group
+    group = parser.add_argument_group("Required arguments")
+    parser._action_groups.remove(group)
+    parser._action_groups.insert(1, group)
+    return group
+
+
 def _get_pdbe_sifts_version() -> str:
-    """Return the installed package version, with a source-tree fallback."""
+    """Return the installed package version.
+
+    setuptools-scm derives the version from the latest git tag when the
+    package is built or installed. When the package is not installed, for
+    example when argparse_to_md imports this module from ``src/``, the version
+    is unknown.
+    """
     try:
         return metadata_version("pdbe_sifts")
     except PackageNotFoundError:
-        return __version__
+        return "unknown"
 
 
-def _setup_cache(config_path: str | Path | None = None, create: bool = True):
-    """Resolve and optionally create cache directories from a config file."""
-    cfg = load_config(config_path)
-    if not cfg.user.nobackup_dir:
-        raise ValueError("Cache configuration is incomplete")
+def build_parser() -> argparse.ArgumentParser:
+    """Build the ``pdbe_sifts`` argument parser.
 
-    cache_paths = {
-        "base": Path(cfg.cache.base),
-        "uniprot": Path(cfg.cache.uniprot),
-        "ccd": Path(cfg.cache.ccd),
-        "three_to_one": Path(cfg.cache.three_to_one),
-    }
-
-    if create:
-        cache_paths["base"].mkdir(parents=True, exist_ok=True)
-        cache_paths["uniprot"].mkdir(parents=True, exist_ok=True)
-        cache_paths["ccd"].mkdir(parents=True, exist_ok=True)
-        cache_paths["three_to_one"].parent.mkdir(parents=True, exist_ok=True)
-
-    return cache_paths
-
-
-def _update_init_config(
-    config_path: Path,
-    base_dir: str | None = None,
-    nobackup_dir: str | None = None,
-    target_db: str | None = None,
-) -> None:
-    """Patch user-facing path settings in an init-generated config.
-
-    Explicit arguments always win. Otherwise, values already present in the
-    config are kept, and unset ones default to the current working directory
-    for ``base_dir``, ``<base_dir>/cache`` for ``nobackup_dir`` and
-    ``<base_dir>/database/sp.db`` for ``target_db``.
-    """
-    from omegaconf import OmegaConf
-
-    def _pick(value: str | None, current: str | None) -> str | None:
-        if value is not None and (stripped := str(value).strip()):
-            return stripped
-        return current or None
-
-    cfg = OmegaConf.load(config_path)
-    base = _pick(base_dir, cfg.user.base_dir)
-    base_path = Path(base).expanduser().absolute() if base else Path.cwd()
-    updates = {
-        "user.base_dir": str(base_path),
-        "user.nobackup_dir": _pick(nobackup_dir, cfg.user.nobackup_dir)
-        or str(base_path / "cache"),
-        "user.target_db": _pick(target_db, cfg.user.target_db)
-        or str(base_path / "database" / "sp.db"),
-    }
-    for key, value in updates.items():
-        OmegaConf.update(cfg, key, value, merge=True)
-    OmegaConf.save(cfg, config_path)
-
-
-def main():
-    """Entry point for the ``pdbe_sifts`` command-line interface.
-
-    Parses sub-commands and dispatches to the appropriate pipeline component:
-
-    * ``init``             — write the default configuration file and download xrefs file.
-    * ``prepare_build_db`` — prepare FASTA and taxonomy mapping files for build_db.
-    * ``create_tax_file``  — extract an accession-to-taxid TSV from a FASTA.
-    * ``show``             — print the resolved configuration.
-    * ``build_db``         — build a reference sequence database.
-    * ``sequence_match``   — run alignment and scoring to produce sequence matches.
-    * ``fasta_build``      — extract query FASTA sequences from mmCIF files.
-    * ``segments``         — generate SIFTS segments for a single entry.
-    * ``db_load``          — bulk-load segment/residue CSVs into DuckDB.
-    * ``update_ncbi``         — refresh the local NCBI taxonomy database.
-    * ``update_ccd_mapping``  — refresh the cached three-to-one letter mapping CSV if outdated.
-    * ``sifts2mmcif``         — inject SIFTS mappings back into a mmCIF file.
-    * ``seq2seq``             — align canonical deposited sequence vs coordinate sequence.
+    Also used by argparse_to_md to generate ``docs/cli.md``.
     """
     pdbe_sifts_version = _get_pdbe_sifts_version()
     parser = argparse.ArgumentParser(
         prog="pdbe_sifts",
-        description=f"PDBe SIFTS mapping pipeline (version {pdbe_sifts_version})",
+        description="PDBe SIFTS mapping pipeline.",
     )
     parser.add_argument(
         "--version",
         action="version",
         version=f"pdbe_sifts {pdbe_sifts_version}",
     )
-
-    # Global flag: applies to every subcommand.
-    # Falls back to the SIFTS_LOG_LEVEL environment variable (default: INFO).
     parser.add_argument(
         "--log-level",
-        default=None,
+        default="INFO",
         choices=["DEBUG", "INFO", "WARNING", "ERROR", "CRITICAL"],
-        metavar="LEVEL",
         help=(
-            "Set the logging verbosity level "
-            "(DEBUG, INFO, WARNING, ERROR, CRITICAL). "
-            "Overrides the SIFTS_LOG_LEVEL environment variable. "
-            "Default: INFO."
+            "Set the logging verbosity level. "
+            "Overrides the SIFTS_LOG_LEVEL environment variable."
         ),
     )
-
-    subparsers = parser.add_subparsers(dest="command")
-
-    #########  INIT — copies the YAML template to user config dir
-    init_parser = subparsers.add_parser(
-        "init",
-        help=(
-            "Copy the config template to ~/.sifts/config.yaml, "
-            "download the SIFTS uniprot_pdb.tsv.gz flatfile, and build a local "
-            "DuckDB index (uniprot_pdb.duckdb) used to populate pdb_cross_references "
-            "during sequence matching."
-        ),
-    )
-    init_parser.add_argument(
-        "--dest",
-        type=Path,
-        default=None,
-        help=(
-            "Custom destination path. Defaults to PDBE_SIFTS_CONFIG when set, "
-            "otherwise ~/.sifts/config.yaml."
-        ),
-    )
-    init_parser.add_argument(
-        "--force", action="store_true", help="Overwrite existing config file."
-    )
-    init_parser.add_argument(
+    parser.add_argument(
         "--base-dir",
+        type=Path,
+        default=Path.cwd(),
+        help="Path to the base directory for all files created by PDBe-SIFTS "
+        "including the cache and database directories. Defaults to the current "
+        "working directory.",
+    )
+
+    subparsers = parser.add_subparsers(
+        dest="command",
+        metavar="COMMAND",
+        help="Command to run. See 'pdbe_sifts COMMAND --help' for its options.",
+    )
+
+    def add_command(
+        name: str, summary: str, **kwargs
+    ) -> argparse.ArgumentParser:
+        """Add a subcommand that shows *summary* in the command list and in
+        its own --help."""
+        return subparsers.add_parser(
+            name, help=summary, description=summary, **kwargs
+        )
+
+    # Setting overrides shared by subcommands through parents=[...].
+    defaults = config.Settings()
+
+    mmseqs_index_opts = argparse.ArgumentParser(add_help=False)
+    mmseqs_index_opts.add_argument_group("MMseqs2 index options").add_argument(
+        "--mmseqs-index-subset",
+        type=int,
+        choices=range(8),
         default=None,
+        metavar="INT",
         help=(
-            "Path where PDBe-SIFTS result files should be written. "
-            "Defaults to the current working directory."
+            "MMseqs2 createindex --index-subset bit flags (0-7): 1 = no headers, "
+            "2 = no prefiltering data, 4 = no aligned sequences. Use 2 for "
+            f"single-query searches. Default: {defaults.mmseqs.index_subset}."
         ),
     )
-    init_parser.add_argument(
-        "--nobackup-dir",
+
+    mmseqs_search_opts = argparse.ArgumentParser(add_help=False)
+    group = mmseqs_search_opts.add_argument_group("MMseqs2 search options")
+    group.add_argument(
+        "--mmseqs-sensitivity",
+        type=_float_in_range(1.0, 7.5),
         default=None,
+        metavar="FLOAT",
         help=(
-            "Path for large cache and temporary files. Defaults to <base-dir>/cache."
+            "MMseqs2 sensitivity, 1-7.5 (higher is more sensitive and slower). "
+            f"Default: {defaults.mmseqs.sensitivity}."
         ),
     )
-    init_parser.add_argument(
-        "--target-db",
+    group.add_argument(
+        "--mmseqs-min-seq-id",
+        type=_float_in_range(0.0, 1.0),
+        default=None,
+        metavar="FLOAT",
+        help=(
+            "MMseqs2 minimum sequence identity, 0-1. "
+            f"Default: {defaults.mmseqs.min_seq_id}."
+        ),
+    )
+    group.add_argument(
+        "--mmseqs-db-load-mode",
+        type=int,
+        choices=range(4),
         default=None,
         help=(
-            "Path to the search database used by later commands. "
-            "Defaults to <base-dir>/database/sp.db."
+            "MMseqs2 database load mode (2 = memory-mapped). "
+            f"Default: {defaults.mmseqs.db_load_mode}."
         ),
+    )
+    group.add_argument(
+        "--mmseqs-prefilter-mode",
+        type=int,
+        choices=range(3),
+        default=None,
+        help=(
+            "MMseqs2 prefilter mode (0 = k-mer, 1 = ungapped, 2 = none). Use 1 "
+            f"for single-query searches. Default: {defaults.mmseqs.prefilter_mode}."
+        ),
+    )
+
+    blastp_opts = argparse.ArgumentParser(add_help=False)
+    blastp_opts.add_argument_group("BLASTP options").add_argument(
+        "--blastp-evalue",
+        type=float,
+        default=None,
+        metavar="FLOAT",
+        help=(
+            "BLASTP e-value cut-off for saving hits. "
+            f"Default: {defaults.blastp.evalue}."
+        ),
+    )
+
+    #########  DOWNLOAD — Download data for the taxonomy, UniProt–PDB, and CCD caches
+    download_parser = add_command(
+        "download_prereqs",
+        summary=("Downloads the SIFTS prerequisite files."),
+    )
+    download_parser.add_argument(
+        "--unp-pdb-xref",
+        action="store_true",
+        help="SIFTS UniProt to PDB cross-reference file, uniprot_pdb.tsv.gz, from PDBe FTP.",
+    )
+    download_parser.add_argument(
+        "--ncbi-tax-db",
+        action="store_true",
+        help="SIFTS NCBI taxonomy database, through ETE4 toolkit.",
+    )
+    download_parser.add_argument(
+        "--ccd",
+        action="store_true",
+        help="SIFTS Complete Chemical Component Dictionary, components.cif, from PDBe FTP.",
+    )
+    download_parser.add_argument(
+        "--force", action="store_true", help="Overwrite existing files."
     )
 
     ######### PREPARE BUILD DATABASE INPUTS
-    prepare_build_db_parser = subparsers.add_parser(
+    prepare_build_db_parser = add_command(
         "prepare_build_db",
-        help=(
+        summary=(
             "Prepare FASTA and taxonomy mapping inputs for target database "
             "creation. Downloads UniProt Swiss-Prot when no input FASTA is "
             "provided."
@@ -197,13 +264,13 @@ def main():
         default=None,
         help="Existing UniProtKB FASTA file (.fasta or .fasta.gz). If not provided, it downloads UniProt/SwissProt.",
     )
-    prepare_build_db_parser.add_argument(
+    _required_group(prepare_build_db_parser).add_argument(
         "--output-fasta",
         type=Path,
         required=True,
         help="Destination FASTA path (.gz).",
     )
-    prepare_build_db_parser.add_argument(
+    _required_group(prepare_build_db_parser).add_argument(
         "--output-tax-mapping",
         type=Path,
         required=True,
@@ -216,40 +283,32 @@ def main():
     )
 
     ######### CREATE TAXONOMY MAPPING FILE
-    create_tax_file_parser = subparsers.add_parser(
+    create_tax_file_parser = add_command(
         "create_tax_file",
-        help=("Create an ACCESSION-to-taxid TSV from UniProtKB FASTA headers."),
+        summary=(
+            "Create an ACCESSION-to-taxid TSV from UniProtKB FASTA headers."
+        ),
     )
-    create_tax_file_parser.add_argument(
+    _required_group(create_tax_file_parser).add_argument(
         "--input-fasta",
         type=Path,
         required=True,
         help="Input UniProtKB FASTA file (.fasta or .fasta.gz).",
     )
-    create_tax_file_parser.add_argument(
+    _required_group(create_tax_file_parser).add_argument(
         "--output-tax-mapping",
         type=Path,
         required=True,
         help="Destination ACCESSION-to-taxid TSV path.",
     )
 
-    #########  SHOW — display resolved config
-    show_parser = subparsers.add_parser(
-        "show", help="Display the resolved configuration."
-    )
-    show_parser.add_argument(
-        "--config",
-        type=Path,
-        default=None,
-        help="Path to a custom config file.",
-    )
-
     ######### BUILD DATABASE
-    targetbuild_parser = subparsers.add_parser(
+    targetbuild_parser = add_command(
         "build_db",
-        help="Create a reference target database that alignment tools can search against.",
+        parents=[mmseqs_index_opts],
+        summary="Create a reference target database that alignment tools can search against.",
     )
-    targetbuild_parser.add_argument(
+    _required_group(targetbuild_parser).add_argument(
         "-i",
         "--input-file",
         required=True,
@@ -262,10 +321,10 @@ def main():
         default=None,
         help=(
             "Path prefix for the target database files. "
-            "Defaults to user.target_db from the resolved config."
+            "Defaults to BASE_DIR/.sifts/database/sp.db."
         ),
     )
-    targetbuild_parser.add_argument(
+    _required_group(targetbuild_parser).add_argument(
         "-t",
         "--tax-mapping-file",
         required=True,
@@ -281,15 +340,16 @@ def main():
     )
 
     ######### RUN sifts_sequence_match
-    global_parser = subparsers.add_parser(
+    sequence_match_parser = add_command(
         "sequence_match",
-        help=(
+        parents=[mmseqs_search_opts, blastp_opts],
+        summary=(
             "Run alignment and scoring to generate SIFTS sequence matches. "
             "pdb_cross_references per UniProt accession are read from the local "
-            "DuckDB index built by `pdbe_sifts init`."
+            "DuckDB index built by `pdbe_sifts download_prereqs`."
         ),
     )
-    global_parser.add_argument(
+    _required_group(sequence_match_parser).add_argument(
         "-i",
         "--input-file",
         required=True,
@@ -299,54 +359,53 @@ def main():
             "or a text file listing mmCIF paths (.txt)."
         ),
     )
-    global_parser.add_argument(
+    sequence_match_parser.add_argument(
         "-o",
         "--output-dir",
         required=False,
         default=None,
         help=(
-            "Directory where all results will be written. Defaults to "
-            "user.base_dir from the resolved config."
+            "Directory where all results will be written. Defaults to BASE_DIR."
         ),
     )
-    global_parser.add_argument(
+    sequence_match_parser.add_argument(
         "-d",
         "--db-file",
         required=False,
         default=None,
         help=(
             "Path to the preformatted sequence database (MMseqs or BLAST). "
-            "Defaults to user.target_db from the resolved config."
+            "Defaults to BASE_DIR/.sifts/database/sp.db."
         ),
     )
-    global_parser.add_argument(
+    sequence_match_parser.add_argument(
         "--tool",
         default="mmseqs",
         help="Alignment tool to use ('mmseqs' or 'blastp'). Default: mmseqs.",
     )
-    global_parser.add_argument(
+    sequence_match_parser.add_argument(
         "--unp-csv-file",
         default=None,
         help=(
             "Optional CSV with pre-fetched UniProt metadata "
             "(columns: accession, provenance, annotation_score). "
             "pdb_cross_references are populated separately from the local "
-            "DuckDB index built by `pdbe_sifts init`."
+            "DuckDB index built by `pdbe_sifts download_prereqs`."
         ),
     )
-    global_parser.add_argument(
+    sequence_match_parser.add_argument(
         "--threads",
         type=int,
         default=1,
         help="Number of CPU threads to use for parsing and searches.",
     )
-    global_parser.add_argument(
+    sequence_match_parser.add_argument(
         "--batch-size",
         type=int,
         default=100000,
         help="Number of CIF files to process per batch when using a .txt list (default: 100000).",
     )
-    global_parser.add_argument(
+    sequence_match_parser.add_argument(
         "--tax-tsv",
         default=None,
         help=(
@@ -356,16 +415,16 @@ def main():
     )
 
     ######### BUILD FASTA
-    fasta_parser = subparsers.add_parser(
-        "fasta_build", help="Build a query FASTA from mmCIF files."
+    fasta_parser = add_command(
+        "fasta_build", summary="Build a query FASTA from mmCIF files."
     )
-    fasta_parser.add_argument(
+    _required_group(fasta_parser).add_argument(
         "-i",
         "--input-file",
         required=True,
         help="Input file (.cif, .cif.gz, .fasta, .fa, .faa, or .txt list of CIF paths).",
     )
-    fasta_parser.add_argument(
+    _required_group(fasta_parser).add_argument(
         "-o",
         "--output-dir",
         required=True,
@@ -385,17 +444,17 @@ def main():
     )
 
     ######### SEGMENTS GENERATION
-    segments_parser = subparsers.add_parser(
+    segments_parser = add_command(
         "segments",
-        help="Generate SIFTS segments for a single mmCIF entry.",
+        summary="Generate SIFTS segments for a single mmCIF entry.",
     )
-    segments_parser.add_argument(
+    _required_group(segments_parser).add_argument(
         "-i",
         "--input-cif",
         required=True,
         help="Input CIF file (.cif / .cif.gz).",
     )
-    segments_parser.add_argument(
+    _required_group(segments_parser).add_argument(
         "-o",
         "--output-dir",
         required=True,
@@ -446,42 +505,39 @@ def main():
     )
 
     ######### DB LOAD
-    db_load_parser = subparsers.add_parser(
+    db_load_parser = add_command(
         "db_load",
-        help="Bulk-load segment/residue CSVs from segments generation into DuckDB.",
+        summary="Bulk-load segment/residue CSVs from segments generation into DuckDB.",
     )
-    db_load_parser.add_argument(
+    _required_group(db_load_parser).add_argument(
         "-i",
         "--input-dir",
         required=True,
-        help="Root directory containing per-entry sifts/ subdirectories with CSV files.",
+        help=(
+            "Directory containing the {entry}_seg.csv.gz and "
+            "{entry}_res.csv.gz files written by the segments command."
+        ),
     )
-    db_load_parser.add_argument(
+    _required_group(db_load_parser).add_argument(
         "-d",
         "--duckdb",
         required=True,
         help="Path to the DuckDB file.",
     )
 
-    ######### UPDATE NCBI
-    subparsers.add_parser(
-        "update_ncbi",
-        help="Update the local NCBI taxonomy database (ete4).",
-    )
-
     ######### UPDATE CCD MAPPING
-    subparsers.add_parser(
+    add_command(
         "update_ccd_mapping",
-        help=(
+        summary=(
             "Check whether the remote CCD file is newer than the cached "
             "three_to_one_letter_mapping.csv and regenerate it if so."
         ),
     )
 
     ######### SIFTS → mmCIF
-    sifts2mmcif_parser = subparsers.add_parser(
+    sifts2mmcif_parser = add_command(
         "sifts2mmcif",
-        help="Inject SIFTS mappings into a mmCIF file.",
+        summary="Inject SIFTS mappings into a mmCIF file.",
     )
     sifts2mmcif_parser.add_argument(
         "--entry",
@@ -489,13 +545,13 @@ def main():
         default=None,
         help="PDB entry ID. If omitted, derived from _entry.id in the CIF.",
     )
-    sifts2mmcif_parser.add_argument(
+    _required_group(sifts2mmcif_parser).add_argument(
         "-i",
         "--input-cif",
         required=True,
-        help="Input CIF file (*_updated.cif.gz).",
+        help="Input mmCIF file (.cif / .cif.gz).",
     )
-    sifts2mmcif_parser.add_argument(
+    _required_group(sifts2mmcif_parser).add_argument(
         "-o",
         "--output-dir",
         required=True,
@@ -529,11 +585,11 @@ def main():
     )
 
     ######### seq2seq
-    seq2seq_parser = subparsers.add_parser(
+    seq2seq_parser = add_command(
         "seq2seq",
-        help="Align canonical deposited sequence vs coordinate sequence.",
+        summary="Align canonical deposited sequence vs coordinate sequence.",
     )
-    seq2seq_parser.add_argument(
+    _required_group(seq2seq_parser).add_argument(
         "-i", "--input-cif", required=True, help="mmCIF file path."
     )
     seq2seq_parser.add_argument(
@@ -558,6 +614,16 @@ def main():
         ),
     )
 
+    # Lets main() report errors with the usage line of the command that failed.
+    for command_parser in subparsers.choices.values():
+        command_parser.set_defaults(command_parser=command_parser)
+
+    return parser
+
+
+def main():
+    """Entry point for the ``pdbe_sifts`` command-line interface."""
+    parser = build_parser()
     args = parser.parse_args()
 
     # Apply log level from CLI flag (overrides the env-var default set at import time).
@@ -570,66 +636,99 @@ def main():
         except ImportError:
             pass
 
-    if args.command == "init":
-        config_path = args.dest or (
-            Path(os.environ["PDBE_SIFTS_CONFIG"])
-            if os.environ.get("PDBE_SIFTS_CONFIG")
-            else _USER_CONFIG_FILE
-        )
-        if args.force and config_path.exists():
-            config_path.unlink()
-        config_path = init_config(dest=args.dest)
-        _update_init_config(
-            config_path,
-            base_dir=args.base_dir,
-            nobackup_dir=args.nobackup_dir,
-            target_db=args.target_db,
-        )
-        cfg = load_config(config_path)
-        tsv_path = Path(cfg.user.base_dir) / "uniprot_pdb.tsv.gz"
-        db_path = Path(cfg.user.base_dir) / "uniprot_pdb.duckdb"
-        try:
-            from pdbe_sifts.base.utils import (
-                build_uniprot_pdb_duckdb,
-                download_uniprot_pdb_tsv,
-            )
+    cfg = _configure_from_args(args)
+    cfg.data_dir.mkdir(parents=True, exist_ok=True)
 
-            logger.info("Downloading SIFTS uniprot_pdb.tsv.gz …")
-            download_uniprot_pdb_tsv(tsv_path, force=args.force)
-            logger.info("Building pdb_xref DuckDB index …")
-            build_uniprot_pdb_duckdb(tsv_path, db_path, force=args.force)
-            set_unp_pdb_xrefs_path(db_path, config_path)
-            logger.info("unp_pdb_xrefs path written to config.yaml")
-        except Exception as e:
-            logger.warning("Failed to build pdb_xref index: %s", e)
-        logger.info(
-            "Initializing NCBI taxonomy database (first run may download ~70 MB)..."
-        )
-        try:
-            from ete4 import NCBITaxa
+    three_to_one_letter_mapping_file = config.get_conf_three_to_one_csv_path()
 
-            NCBITaxa()
-            logger.info("NCBI taxonomy database ready.")
-        except Exception as e:
-            logger.warning(f"NCBI taxonomy initialization failed: {e}")
-        try:
-            logger.info("Generating CCD three-to-one letter mapping …")
-            from pdbe_sifts.base.paths import get_conf_three_to_one_csv_path
-            from pdbe_sifts.mmcif.generate_ccd_mapping import (
-                DEFAULT_CCD_URL,
-                generate_mapping_to_cache,
-            )
+    if args.command == "download_prereqs":
+        downloads_dir = cfg.downloads_dir
+        downloads_dir.mkdir(parents=True, exist_ok=True)
 
-            csv_path = get_conf_three_to_one_csv_path()
-            if csv_path:
-                generate_mapping_to_cache(DEFAULT_CCD_URL, csv_path)
-                logger.info("CCD mapping written to %s", csv_path)
-            else:
-                logger.warning(
-                    "conf.cache.three_to_one is unset; skipping CCD mapping."
+        download_all = not (args.unp_pdb_xref or args.ncbi_tax_db or args.ccd)
+
+        if args.unp_pdb_xref or download_all:
+            logger.info("Downloading SIFTS uniprot_pdb.tsv.gz...")
+            db_path = config.get_conf_unp_pdb_xrefs_path()
+
+            try:
+                from pdbe_sifts.base.utils import (
+                    build_uniprot_pdb_duckdb,
+                    download_uniprot_pdb_tsv,
                 )
-        except Exception as e:
-            logger.warning("Failed to generate CCD mapping: %s", e)
+
+                tsv_path = downloads_dir / "uniprot_pdb.tsv.gz"
+                download_uniprot_pdb_tsv(tsv_path, force=args.force)
+                logger.info("Building pdb_xref DuckDB index...")
+                build_uniprot_pdb_duckdb(tsv_path, db_path, force=args.force)
+
+                logger.info(f"SIFTS Uniprot DuckDB index written to {db_path}.")
+
+            except Exception as e:
+                logger.warning("Failed to build pdb_xref index: %s", e)
+                raise
+
+        if args.ncbi_tax_db or download_all:
+            logger.info(
+                "Initializing NCBI taxonomy database (first run may download ~70 MB)..."
+            )
+
+            def download_ncbi_taxdump():
+                from ete4 import NCBITaxa
+                from ete4.ncbi_taxonomy.ncbiquery import update_local_taxdump
+
+                taxdump_file = config.get_conf_ncbi_taxdump_path()
+                db_path = config.get_conf_ncbi_taxa_db_path()
+
+                if db_path.exists() and not args.force:
+                    logger.info(
+                        "Taxonomy database already present at %s — skipping",
+                        db_path,
+                    )
+                    return
+
+                if args.force or not taxdump_file.exists():
+                    update_local_taxdump(taxdump_file)
+
+                db_path.parent.mkdir(parents=True, exist_ok=True)
+                NCBITaxa(
+                    dbfile=str(db_path),
+                    taxdump_file=taxdump_file,
+                )
+                logger.info(f"NCBI taxonomy database written to {db_path}.")
+
+            try:
+                download_ncbi_taxdump()
+            except Exception as e:
+                logger.warning(f"NCBI taxonomy initialization failed: {e}")
+                raise
+
+        if args.ccd or download_all:
+            logger.info("Generating CCD three-to-one letter mapping …")
+            try:
+                from pdbe_sifts.mmcif.generate_ccd_mapping import (
+                    DEFAULT_CCD_URL,
+                    generate_mapping_to_cache,
+                )
+
+                if three_to_one_letter_mapping_file.exists() and not args.force:
+                    logger.info(
+                        "CCD mapping already present at %s — skipping download",
+                        three_to_one_letter_mapping_file,
+                    )
+                    return
+
+                generate_mapping_to_cache(
+                    DEFAULT_CCD_URL, three_to_one_letter_mapping_file
+                )
+
+                logger.info(
+                    f"CCD mapping written to {three_to_one_letter_mapping_file}"
+                )
+
+            except Exception as e:
+                logger.warning("Failed to generate CCD mapping: %s", e)
+                raise
 
     elif args.command == "prepare_build_db":
         from pdbe_sifts.prepare_build_db import prepare_build_db
@@ -652,14 +751,8 @@ def main():
         )
         logger.info(f"Taxonomy mapping written to: {tax_mapping_path}")
 
-    elif args.command == "show":
-        from omegaconf import OmegaConf
-
-        cfg = load_config(args.config)
-        print(OmegaConf.to_yaml(cfg, resolve=True), end="")
-
     elif args.command == "sequence_match":
-        from pdbe_sifts.base.paths import (
+        from pdbe_sifts.config import (
             get_conf_user_base_dir,
             get_conf_user_target_db,
         )
@@ -668,7 +761,7 @@ def main():
         gb_m = SiftsSequenceMatch(
             input_file=args.input_file,
             out_dir=args.output_dir or get_conf_user_base_dir(),
-            db_file=args.db_file or get_conf_user_target_db(),
+            db_file=get_conf_user_target_db(),
             unp_csv=args.unp_csv_file,
             tool=args.tool,
             threads=args.threads,
@@ -678,18 +771,12 @@ def main():
         gb_m.process()
 
     elif args.command == "build_db":
-        from pdbe_sifts.base.paths import get_conf_user_target_db
+        from pdbe_sifts.config import get_conf_user_target_db
         from pdbe_sifts.sequence_match.target_database import TargetDb
 
-        output_path = args.output_path or get_conf_user_target_db()
-        if not output_path:
-            parser.error(
-                "build_db: no --output-path given and user.target_db is not set; "
-                "run `pdbe_sifts init` or pass -o."
-            )
         db_b = TargetDb(
             input_path=args.input_file,
-            output_path=output_path,
+            output_path=get_conf_user_target_db(),
             tax_mapping_file=args.tax_mapping_file,
             tool=args.tool,
             threads=args.threads,
@@ -715,7 +802,7 @@ def main():
         from pdbe_sifts.sifts_segments_generation import SiftsAlign
 
         if not args.db_file and not args.mapping:
-            segments_parser.error(
+            args.command_parser.error(
                 "At least one of -d/--db-file or -m/--mapping is required."
             )
 
@@ -724,7 +811,7 @@ def main():
             block = gcif.read(str(args.input_cif)).sole_block()
             entry_id = block.find_value("_entry.id").strip('"').lower()
 
-        sifts_align = SiftsAlign(
+        with SiftsAlign(
             args.input_cif,
             args.output_dir,
             args.db_file,
@@ -732,13 +819,11 @@ def main():
             mapping_fasta=args.mapping,
             connectivity_mode=args.connectivity,
             tax_tsv=args.tax_tsv,
-        )
-        try:
-            sifts_align.process_entry(entry_id)
-        except (OSError, ValueError) as exc:
-            segments_parser.error(str(exc))
-        if sifts_align.conn:
-            sifts_align.conn.close()
+        ) as sifts_align:
+            try:
+                sifts_align.process_entry(entry_id)
+            except (OSError, ValueError) as exc:
+                args.command_parser.error(str(exc))
 
     elif args.command == "db_load":
         import duckdb as _duckdb
@@ -752,16 +837,7 @@ def main():
             conn.close()
         logger.info("Done.")
 
-    elif args.command == "update_ncbi":
-        logger.info("Updating NCBI taxonomy database...")
-        from ete4 import NCBITaxa
-
-        ncbi = NCBITaxa()
-        ncbi.update_taxonomy_database()
-        logger.info("NCBI taxonomy database updated.")
-
     elif args.command == "update_ccd_mapping":
-        from pdbe_sifts.base.paths import get_conf_three_to_one_csv_path
         from pdbe_sifts.mmcif.generate_ccd_mapping import (
             DEFAULT_CCD_URL,
             generate_mapping_to_cache,
@@ -769,28 +845,26 @@ def main():
             get_remote_ccd_date,
         )
 
-        csv_path = get_conf_three_to_one_csv_path()
-        if not csv_path:
-            logger.error(
-                "conf.cache.three_to_one is unset. Run `pdbe_sifts init` first."
+        readme_path = three_to_one_letter_mapping_file.with_suffix(".README")
+        cached_date = get_cached_ccd_date(readme_path)
+        remote_date = get_remote_ccd_date(DEFAULT_CCD_URL)
+        if cached_date is None or remote_date > cached_date:
+            logger.info(
+                "Updating CCD mapping (remote: %s) …",
+                remote_date.isoformat(),
+            )
+            generate_mapping_to_cache(
+                DEFAULT_CCD_URL, three_to_one_letter_mapping_file
+            )
+            logger.info(
+                "CCD mapping updated at %s", three_to_one_letter_mapping_file
             )
         else:
-            readme_path = csv_path.with_suffix(".README")
-            cached_date = get_cached_ccd_date(readme_path)
-            remote_date = get_remote_ccd_date(DEFAULT_CCD_URL)
-            if cached_date is None or remote_date > cached_date:
-                logger.info(
-                    "Updating CCD mapping (remote: %s) …",
-                    remote_date.isoformat(),
-                )
-                generate_mapping_to_cache(DEFAULT_CCD_URL, csv_path)
-                logger.info("CCD mapping updated at %s", csv_path)
-            else:
-                logger.info(
-                    "CCD mapping is already up-to-date (cached: %s, remote: %s).",
-                    cached_date.isoformat(),
-                    remote_date.isoformat(),
-                )
+            logger.info(
+                "CCD mapping is already up-to-date (cached: %s, remote: %s).",
+                cached_date.isoformat(),
+                remote_date.isoformat(),
+            )
 
     elif args.command == "sifts2mmcif":
         from gemmi import cif as gcif
@@ -801,19 +875,15 @@ def main():
         if not entry_id:
             block = gcif.read(str(args.input_cif)).sole_block()
             entry_id = block.find_value("_entry.id").strip('"').lower()
-        obj = ExportSIFTSTommCIF(
+        with ExportSIFTSTommCIF(
             args.input_cif,
             args.output_dir,
             args.sifts_csv_dir,
             args.db_file,
             not args.no_track_changes,
             args.prev_run_dir,
-        )
-        try:
+        ) as obj:
             obj.process_entry(entry_id)
-        finally:
-            if obj.conn:
-                obj.conn.close()
 
     elif args.command == "seq2seq":
         from pdbe_sifts.seq2seq import cli_run
@@ -822,7 +892,7 @@ def main():
             args.input_cif,
             args.entity_id,
             args.chain_id,
-            seq2seq_parser,
+            args.command_parser,
             sample_fasta=args.sample_fasta,
         )
 
