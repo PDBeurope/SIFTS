@@ -50,6 +50,26 @@ If you install the tools another way, you can run `pip install pdbe-sifts` to
 get this package. If you are on Windows, please use the Windows Subsystem for
 Linux.
 
+### Docker
+
+The [`pdbegroup/sifts`](https://hub.docker.com/r/pdbegroup/sifts) image on
+DockerHub has `pdbe_sifts` and all the tools above. Each release is tagged
+with its version, without the leading `v` (for example `pdbegroup/sifts:1.0.4`),
+and `latest` points to the most recent release:
+
+```bash
+docker pull pdbegroup/sifts:latest
+```
+
+The container's working directory is `/data`, so `BASE_DIR/.sifts` lives
+there. Mount a host folder on it to keep the downloaded data, caches and
+results:
+
+```bash
+docker run --rm --user "$(id -u):$(id -g)" -v "$PWD:/data" pdbegroup/sifts \
+  pdbe_sifts --help
+```
+
 ---
 
 ## Quick start
@@ -177,9 +197,9 @@ In the output directory of `sifts2mmcif`:
 
 ## Development setup
 
-The development environment is pinned in `conda-lock.yml` for linux-64 and
-osx-arm64. It contains the runtime dependencies, the external tools, and the
-test, lint and docs tooling.
+The development environment is pinned in `conda-lock.yml` for linux-64,
+linux-aarch64 and osx-arm64. It contains the runtime dependencies, the external
+tools, and the test, lint and docs tooling.
 
 ```bash
 git clone https://github.com/PDBeurope/SIFTS
@@ -202,6 +222,13 @@ Preview the docs:
 
 ```bash
 mkdocs serve
+```
+
+Build the Docker image from your checkout. The [Dockerfile](Dockerfile)
+installs the runtime environment from `conda-lock.yml`:
+
+```bash
+docker build . -t sifts
 ```
 
 To change a dependency, edit `pyproject.toml` (the Python packages are

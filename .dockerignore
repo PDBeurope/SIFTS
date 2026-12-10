@@ -1,0 +1,9 @@
+*
+!conda-lock.yml
+!pyproject.toml
+!README.md
+!LICENSE.md
+!src/
+**/__pycache__
+**/*.py[cod]
+**/*.egg-info

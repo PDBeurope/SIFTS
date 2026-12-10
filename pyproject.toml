@@ -27,7 +27,6 @@ dependencies = [
     "pandas>=2.2",
     "pymmseqs>=1.2",
     "coloredlogs>=15.0",
-    "scikit-learn>=1.5",
     "ete4>=4.1",
     "gemmi>=0.7",
     "duckdb>=1.1",
@@ -122,7 +121,7 @@ indent-style = "space"
 
 [tool.conda-lock]
 channels = ["conda-forge", "bioconda"]
-platforms = ["linux-64", "osx-arm64"]
+platforms = ["linux-64", "linux-aarch64", "osx-arm64"]
 
 [tool.conda-lock.dependencies]
 python = ">=3.10,<3.14"
