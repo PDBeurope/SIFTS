@@ -186,7 +186,8 @@ def read_prev_csv(file_name):
     Returns:
         ``{pdb: {entity: {struct_asym_id: {accession: {pdb_start: [
         "pdb_end,unp_start,unp_end", ...]}}}}}``, with every key and value a
-        string. Empty if ``file_name`` doesn't exist.
+        string. Blank segments (no accession) are left out. Empty if
+        ``file_name`` doesn't exist.
     """
     prev_info = {}
     if os.path.exists(file_name):
@@ -194,7 +195,8 @@ def read_prev_csv(file_name):
             # write_seg_csv quotes fields with "|"
             for row in csv.reader(csvfile, quotechar="|"):
                 fields = process_seg_csv_line(row)
-                if not fields:
+                # Blank segments have no accession and aren't tracked
+                if not fields or not fields[3]:
                     continue
                 (
                     pdb,
@@ -221,6 +223,9 @@ def track_mapping_change(data, seg_file_name, res_file_name):
     @output= track_data, which is a list_of_list with following format
         [pdb, entity, struct_asym_id, accession, unp_start, pdb_start,
         unp_end, pdb_end, mapping_changed_flag, what_changed]
+
+    Segments of the previous csv that the new data no longer has are reported
+    as "Removed segment", with their previous positions.
     """
 
     track_data = []  # list of list
@@ -228,6 +233,8 @@ def track_mapping_change(data, seg_file_name, res_file_name):
         prev_info = read_prev_csv(seg_file_name)
     else:
         prev_info = {}
+    # The mapped segments of the new data, to find the removed ones
+    current = set()
     for row in data:
         delta_flag = False
         delta = ""
@@ -245,6 +252,16 @@ def track_mapping_change(data, seg_file_name, res_file_name):
         pdb, entity, struct_asym_id = str(pdb), str(entity), str(struct_asym_id)
         pdb_start = str(pdb_start)
         if accession:
+            current.add(
+                (
+                    pdb,
+                    entity,
+                    struct_asym_id,
+                    accession,
+                    pdb_start,
+                    ",".join([str(pdb_end), str(unp_start), str(unp_end)]),
+                )
+            )
             if pdb in prev_info:
                 if entity in prev_info[pdb]:
                     if struct_asym_id in prev_info[pdb][entity]:
@@ -303,6 +320,38 @@ def track_mapping_change(data, seg_file_name, res_file_name):
                         delta,
                     )
                 )
+
+    for pdb, entities in prev_info.items():
+        for entity, chains in entities.items():
+            for struct_asym_id, accessions in chains.items():
+                for accession, starts in accessions.items():
+                    for pdb_start, prev_segs in starts.items():
+                        for prev_seg in prev_segs:
+                            key = (
+                                pdb,
+                                entity,
+                                struct_asym_id,
+                                accession,
+                                pdb_start,
+                                prev_seg,
+                            )
+                            if key in current:
+                                continue
+                            pdb_end, unp_start, unp_end = prev_seg.split(",")
+                            track_data.append(
+                                (
+                                    pdb,
+                                    entity,
+                                    struct_asym_id,
+                                    accession,
+                                    unp_start,
+                                    pdb_start,
+                                    unp_end,
+                                    pdb_end,
+                                    True,
+                                    "Removed segment",
+                                )
+                            )
 
     return track_data
 

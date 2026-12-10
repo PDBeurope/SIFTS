@@ -92,7 +92,11 @@ def test_changed_mapping_is_reported(out_dir, changes, delta):
         [changed], out_dir / "1cbs_seg.csv.gz", out_dir / "1cbs_res.csv.gz"
     )
 
-    assert [row[-2:] for row in tracked] == [(True, delta)]
+    # The segment it replaces is reported as removed
+    assert [row[-2:] for row in tracked] == [
+        (True, delta),
+        (True, "Removed segment"),
+    ]
 
 
 def test_changed_mapping_rewrites_files(out_dir):
@@ -101,7 +105,72 @@ def test_changed_mapping_rewrites_files(out_dir):
     )
 
     with gzip.open(out_dir / "1cbs_delta.csv.gz", "rt") as f:
-        assert f.read().strip().endswith("True,New segment")
+        assert [line.rsplit(",", 1)[1] for line in f.read().splitlines()] == [
+            "New segment",
+            "Removed segment",
+        ]
     assert read_prev_csv(out_dir / "1cbs_seg.csv.gz")["1cbs"]["1"]["A"][
         "P29373"
     ] == {"1": ["137,2,139"]}
+
+
+def test_removed_segment_is_reported_with_its_previous_positions(out_dir):
+    tracked = track_mapping_change(
+        [], out_dir / "1cbs_seg.csv.gz", out_dir / "1cbs_res.csv.gz"
+    )
+
+    assert tracked == [
+        (
+            "1cbs",
+            "1",
+            "A",
+            "P29373",
+            "2",
+            "1",
+            "138",
+            "137",
+            True,
+            "Removed segment",
+        )
+    ]
+
+
+def test_one_of_two_segments_removed(tmp_path):
+    first = segment()
+    second = segment(
+        id=2, pdb_start=140, pdb_end=150, unp_start=141, unp_end=151
+    )
+    write_seg_csv(tmp_path, "1cbs", [first, second], nf90_mode=False)
+    with gzip.open(tmp_path / "1cbs_res.csv.gz", "wt"):
+        pass
+
+    tracked = track_mapping_change(
+        [first], tmp_path / "1cbs_seg.csv.gz", tmp_path / "1cbs_res.csv.gz"
+    )
+
+    assert tracked == [
+        (
+            "1cbs",
+            "1",
+            "A",
+            "P29373",
+            "141",
+            "140",
+            "151",
+            "150",
+            True,
+            "Removed segment",
+        )
+    ]
+
+
+def test_blank_segments_are_not_tracked(tmp_path):
+    blank = segment(
+        id=2, accession="", pdb_start=138, pdb_end=140, unp_start="", unp_end=""
+    )
+    write_seg_csv(tmp_path, "1cbs", [segment(), blank], nf90_mode=False)
+    with gzip.open(tmp_path / "1cbs_res.csv.gz", "wt"):
+        pass
+
+    # Dropping the blank segment is not a change
+    assert not write_seg_csv(tmp_path, "1cbs", [segment()], nf90_mode=False)
