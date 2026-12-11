@@ -38,10 +38,68 @@ pdbe_sifts prepare_build_db \
   --output-tax-mapping /my/path/to/taxonomy_mapping.tsv
 ```
 
-Without `--input-fasta`, it downloads the UniProtKB/Swiss-Prot FASTA file.
-With `--input-fasta`, it copies the given FASTA file instead, compressing or
-decompressing it to match the extension of `--output-fasta`. An existing
-output FASTA file is kept unless you pass `--force`.
+The FASTA file comes from one of two sources, so `--dataset` and
+`--input-fasta` can't be used together:
+
+- **`--dataset`** downloads a UniProtKB dataset from the
+  [current release](https://ftp.ebi.ac.uk/pub/databases/uniprot/current_release/knowledgebase/complete/).
+  This is the default, with `swissprot`.
+- **`--input-fasta`** copies a FASTA file you already have, compressing or
+  decompressing it to match the extension of `--output-fasta`.
+
+| `--dataset` | Contents | Download size |
+|-------------|----------|---------------|
+| `swissprot` (default) | Swiss-Prot: entries reviewed by curators (about 570,000) | ~90 MB |
+| `trembl` | TrEMBL: unreviewed, automatically annotated entries (hundreds of millions). It doesn't include Swiss-Prot | ~40 GB |
+| `all` | Both, which is all of UniProtKB | ~40 GB |
+
+`prepare_build_db` first reads the release's `RELEASE.metalink` file and
+checks each downloaded file against the MD5 checksum it lists. If a checksum
+doesn't match, nothing is written. For `all`, it joins both files into
+`--output-fasta`. It records the dataset, the UniProt release (for example
+`2026_04`), the mirror and the checksums in `<output-fasta>.release.json`,
+and keeps the original metalink as `<output-fasta>.RELEASE.metalink`. Both
+files are replaced or removed whenever the FASTA file is, so they always
+describe the FASTA file next to them.
+
+UniProt publishes each release on three mirrors. Choose one with `--mirror`:
+
+| `--mirror` | Site |
+|------------|------|
+| `ebi` (default) | `ftp.ebi.ac.uk`, UK |
+| `uniprot` | `ftp.uniprot.org`, US |
+| `expasy` | `ftp.expasy.org`, Switzerland |
+
+The release version, the checksums and the files all come from the chosen
+mirror. On a release day, a mirror can lag behind the others, and this avoids
+checking its files against another mirror's checksums.
+
+An existing output FASTA file is kept unless you pass `--force`. If it was
+downloaded for a different `--dataset`, the command stops with an error,
+so a Swiss-Prot file can't be mistaken for all of UniProtKB. When it keeps
+the file, it also checks which release the mirror serves now, and warns if
+that differs from the recorded release. It never downloads the new release
+by itself: pass `--force` for that. If the mirror can't be reached, it keeps
+the file and warns that it couldn't check.
+
+To search all of UniProtKB, run:
+
+```bash
+pdbe_sifts prepare_build_db --dataset all \
+  --output-fasta /my/path/to/uniprot.fasta.gz \
+  --output-tax-mapping /my/path/to/uniprot2taxid.tsv
+pdbe_sifts build_db -i /my/path/to/uniprot.fasta.gz \
+  -t /my/path/to/uniprot2taxid.tsv --threads 32
+```
+
+With `trembl` or `all`, plan for much more of everything than Swiss-Prot
+needs. The download needs about twice its size in free disk space while it
+runs, or more if `--output-fasta` doesn't end in `.gz` (the file is then
+decompressed). `build_db` takes hours and needs hundreds of GB of disk for the
+MMseqs2 index. `sequence_match` finds more hits per entity, so it makes more
+UniProt API requests (see [UniProt metadata](#uniprot-metadata)). TrEMBL
+hits score lower than Swiss-Prot hits with the same annotation score, so
+Swiss-Prot accessions still rank first when both match.
 
 If the FASTA file is already where you want it and you only need the taxonomy
 mapping, create the mapping without copying or downloading anything:

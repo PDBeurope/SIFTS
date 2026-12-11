@@ -254,15 +254,35 @@ def build_parser() -> argparse.ArgumentParser:
         "prepare_build_db",
         summary=(
             "Prepare FASTA and taxonomy mapping inputs for target database "
-            "creation. Downloads UniProt Swiss-Prot when no input FASTA is "
-            "provided."
+            "creation. Downloads a UniProtKB dataset (Swiss-Prot by default) "
+            "when no input FASTA is provided."
         ),
     )
-    prepare_build_db_parser.add_argument(
+    _prepare_build_db_source = (
+        prepare_build_db_parser.add_mutually_exclusive_group()
+    )
+    _prepare_build_db_source.add_argument(
         "--input-fasta",
         type=Path,
         default=None,
-        help="Existing UniProtKB FASTA file (.fasta or .fasta.gz). If not provided, it downloads UniProt/SwissProt.",
+        help=(
+            "Existing UniProtKB FASTA file (.fasta or .fasta.gz) to use "
+            "instead of downloading one. Cannot be combined with --dataset."
+        ),
+    )
+    _prepare_build_db_source.add_argument(
+        "--dataset",
+        choices=["swissprot", "trembl", "all"],
+        default=None,
+        help=(
+            "UniProtKB dataset to download from the current release: "
+            "swissprot (reviewed, ~90 MB), trembl (unreviewed, ~40 GB) or "
+            "all (both). Each file is checked against the MD5 checksum in "
+            "RELEASE.metalink. The release version is recorded in "
+            "<output-fasta>.release.json, and the metalink is kept as "
+            "<output-fasta>.RELEASE.metalink. Default: swissprot. Cannot be "
+            "combined with --input-fasta."
+        ),
     )
     _required_group(prepare_build_db_parser).add_argument(
         "--output-fasta",
@@ -277,9 +297,24 @@ def build_parser() -> argparse.ArgumentParser:
         help="Destination ACCESSION-to-taxid TSV path.",
     )
     prepare_build_db_parser.add_argument(
+        "--mirror",
+        choices=["ebi", "uniprot", "expasy"],
+        default=None,
+        help=(
+            "UniProt mirror to download --dataset from: ebi (UK, "
+            "ftp.ebi.ac.uk), uniprot (US, ftp.uniprot.org) or expasy "
+            "(Switzerland, ftp.expasy.org). The release version and MD5 "
+            "checksums are read from the same mirror. Default: ebi. Cannot "
+            "be combined with --input-fasta."
+        ),
+    )
+    prepare_build_db_parser.add_argument(
         "--force",
         action="store_true",
-        help="Overwrite an existing output FASTA.",
+        help=(
+            "Overwrite an existing output FASTA. Without it, an existing "
+            "download is kept, and must be of the same --dataset."
+        ),
     )
 
     ######### CREATE TAXONOMY MAPPING FILE
@@ -733,8 +768,15 @@ def main():
     elif args.command == "prepare_build_db":
         from pdbe_sifts.prepare_build_db import prepare_build_db
 
+        if args.input_fasta and args.mirror:
+            args.command_parser.error(
+                "argument --mirror: not allowed with argument --input-fasta"
+            )
+
         fasta_path, tax_mapping_path = prepare_build_db(
             input_fasta=args.input_fasta,
+            dataset=args.dataset,
+            mirror=args.mirror,
             output_fasta=args.output_fasta,
             output_tax_mapping=args.output_tax_mapping,
             force=args.force,

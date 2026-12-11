@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 
 import argparse
+import hashlib
 import os
 import re
 import time
@@ -393,7 +394,9 @@ def build_uniprot_pdb_duckdb(
     return db_path
 
 
-def download_file_from_url(url: str, output_file: str) -> None:
+def download_file_from_url(
+    url: str, output_file: str, md5: str | None = None
+) -> None:
     """
     Downloads a file from a URL. Retries up to 5 times with exponential
     backoff on network errors and on HTTP 408, 429, 500, 502, 503 and 504
@@ -408,6 +411,9 @@ def download_file_from_url(url: str, output_file: str) -> None:
     Args:
         url (str): URL to download from.
         output_file (str): Path to output file.
+        md5 (str | None): Expected MD5 checksum of the file, as a hex string.
+            When given, the checksum is computed during the download and a
+            mismatch raises ``ValueError`` without writing ``output_file``.
     """
     logger.info(f"Downloading {url} to {output_file}")
 
@@ -430,9 +436,11 @@ def download_file_from_url(url: str, output_file: str) -> None:
                     r.raise_for_status()
                     f.seek(0)
                     f.truncate()
+                    hasher = hashlib.md5(usedforsecurity=False)
                     try:
                         for chunk in r.iter_content(chunk_size=1024 * 1024):
                             f.write(chunk)
+                            hasher.update(chunk)
                         break
                     except (
                         requests.exceptions.ChunkedEncodingError,
@@ -446,6 +454,13 @@ def download_file_from_url(url: str, output_file: str) -> None:
                             f"bytes ({e}); restarting in {delay}s"
                         )
                 time.sleep(delay)
+        if md5 is not None:
+            expected, actual = md5.lower(), hasher.hexdigest()
+            if actual != expected:
+                raise ValueError(
+                    f"MD5 checksum mismatch for {url}: expected {expected}, "
+                    f"got {actual}"
+                )
         os.replace(tmp_path, output_path)
     except BaseException:
         tmp_path.unlink(missing_ok=True)

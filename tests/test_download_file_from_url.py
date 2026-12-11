@@ -59,3 +59,34 @@ def test_gives_up_after_too_many_drops(tmp_path, get):
     assert get.call_count == utils._DOWNLOAD_ATTEMPTS
     # Neither the output file nor the temporary file is left behind
     assert list(tmp_path.iterdir()) == []
+
+
+def test_accepts_matching_md5(tmp_path, get):
+    import hashlib
+
+    get.return_value = response([DATA[:50], DATA[50:]])
+    out = tmp_path / "file.bin"
+
+    utils.download_file_from_url(URL, out, md5=hashlib.md5(DATA).hexdigest())
+
+    assert out.read_bytes() == DATA
+
+
+def test_md5_mismatch_leaves_no_file(tmp_path, get):
+    get.return_value = response([DATA])
+
+    with pytest.raises(ValueError, match="MD5 checksum mismatch"):
+        utils.download_file_from_url(URL, tmp_path / "file.bin", md5="0" * 32)
+
+    assert list(tmp_path.iterdir()) == []
+
+
+def test_md5_restarts_with_the_download(tmp_path, get):
+    import hashlib
+
+    get.side_effect = [response(dropped()), response([DATA])]
+    out = tmp_path / "file.bin"
+
+    utils.download_file_from_url(URL, out, md5=hashlib.md5(DATA).hexdigest())
+
+    assert out.read_bytes() == DATA

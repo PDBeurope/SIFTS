@@ -42,10 +42,11 @@ Optional arguments of `download_prereqs`:
 ## Usage of `prepare_build_db`:
 
 ```
-pdbe_sifts prepare_build_db [-h] [--input-fasta INPUT_FASTA] --output-fasta OUTPUT_FASTA
-                            --output-tax-mapping OUTPUT_TAX_MAPPING [--force]
+pdbe_sifts prepare_build_db [-h] [--input-fasta INPUT_FASTA | --dataset {swissprot,trembl,all}]
+                            --output-fasta OUTPUT_FASTA --output-tax-mapping OUTPUT_TAX_MAPPING
+                            [--mirror {ebi,uniprot,expasy}] [--force]
 ```
-Prepare FASTA and taxonomy mapping inputs for target database creation. Downloads UniProt Swiss-Prot when no input FASTA is provided.
+Prepare FASTA and taxonomy mapping inputs for target database creation. Downloads a UniProtKB dataset (Swiss-Prot by default) when no input FASTA is provided.
 
 Required arguments of `prepare_build_db`:
 
@@ -54,8 +55,10 @@ Required arguments of `prepare_build_db`:
 
 Optional arguments of `prepare_build_db`:
 
-- `--input-fasta INPUT_FASTA`: Existing UniProtKB FASTA file (.fasta or .fasta.gz). If not provided, it downloads UniProt/SwissProt.
-- `--force`: Overwrite an existing output FASTA.
+- `--input-fasta INPUT_FASTA`: Existing UniProtKB FASTA file (.fasta or .fasta.gz) to use instead of downloading one. Cannot be combined with --dataset.
+- `--dataset {swissprot,trembl,all}`: UniProtKB dataset to download from the current release: swissprot (reviewed, ~90 MB), trembl (unreviewed, ~40 GB) or all (both). Each file is checked against the MD5 checksum in RELEASE.metalink. The release version is recorded in <output-fasta>.release.json, and the metalink is kept as <output-fasta>.RELEASE.metalink. Default: swissprot. Cannot be combined with --input-fasta.
+- `--mirror {ebi,uniprot,expasy}`: UniProt mirror to download --dataset from: ebi (UK, ftp.ebi.ac.uk), uniprot (US, ftp.uniprot.org) or expasy (Switzerland, ftp.expasy.org). The release version and MD5 checksums are read from the same mirror. Default: ebi. Cannot be combined with --input-fasta.
+- `--force`: Overwrite an existing output FASTA. Without it, an existing download is kept, and must be of the same --dataset.
 
 ## Usage of `create_tax_file`:
 

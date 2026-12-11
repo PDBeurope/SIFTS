@@ -124,7 +124,7 @@ for every option.
 | Command | Description |
 |---------|-------------|
 | `pdbe_sifts download_prereqs` | Download the UniProt–PDB cross-references, the NCBI taxonomy database and the CCD mapping |
-| `pdbe_sifts prepare_build_db` | Prepare the FASTA and taxonomy mapping inputs for `build_db` |
+| `pdbe_sifts prepare_build_db` | Download UniProtKB (Swiss-Prot, TrEMBL or both) or copy a FASTA file, and prepare the taxonomy mapping for `build_db` |
 | `pdbe_sifts create_tax_file` | Create an accession-to-taxid TSV from UniProtKB FASTA headers |
 | `pdbe_sifts build_db` | Build a reference sequence database (MMseqs2 or BLAST) from a FASTA file |
 | `pdbe_sifts fasta_build` | Extract entity sequences from mmCIF files into a FASTA file |
