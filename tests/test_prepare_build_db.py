@@ -203,8 +203,9 @@ def remote(mocker):
     state = {"metalink": metalink(), "metalink_error": None}
     downloads = []
     metalink_requests = []
+    progress_bars = []
 
-    def download(url, output_file, md5=None):
+    def download(url, output_file, md5=None, progress=False):
         name = url.rsplit("/", 1)[1]
         if name == "RELEASE.metalink":
             metalink_requests.append(url)
@@ -214,6 +215,7 @@ def remote(mocker):
             return
         data = REMOTE[name]
         downloads.append(url)
+        progress_bars.append(progress)
         if md5 is not None and hashlib.md5(data).hexdigest() != md5:
             raise ValueError(f"MD5 checksum mismatch for {url}")
         Path(output_file).write_bytes(data)
@@ -221,6 +223,7 @@ def remote(mocker):
     mocker.patch.object(pbd, "download_file_from_url", side_effect=download)
     state["downloads"] = downloads
     state["metalink_requests"] = metalink_requests
+    state["progress_bars"] = progress_bars
     return state
 
 
@@ -320,6 +323,19 @@ def test_mirror_serves_metalink_and_files(tmp_path, remote, mirror, base):
         base + "uniprot_sprot.fasta.gz",
         base + "uniprot_trembl.fasta.gz",
     ]
+
+
+@pytest.mark.parametrize("progress", [False, True])
+def test_progress_bar_is_opt_in_for_fasta_downloads(tmp_path, remote, progress):
+    prepare_build_db(
+        output_fasta=tmp_path / "db.fasta.gz",
+        output_tax_mapping=tmp_path / "t.tsv",
+        dataset="all",
+        progress=progress,
+    )
+
+    # One bar per FASTA file, none for the metalink
+    assert remote["progress_bars"] == [progress, progress]
 
 
 def test_metalink_without_a_dataset_file_is_rejected(tmp_path, remote):

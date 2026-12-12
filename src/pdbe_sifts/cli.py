@@ -326,6 +326,11 @@ def build_parser() -> argparse.ArgumentParser:
             "download is kept, and must be of the same --dataset."
         ),
     )
+    prepare_build_db_parser.add_argument(
+        "--progress",
+        action="store_true",
+        help="Show a progress bar on stderr while downloading --dataset.",
+    )
 
     ######### CREATE TAXONOMY MAPPING FILE
     create_tax_file_parser = add_command(
@@ -799,6 +804,7 @@ def _run_command(
             output_fasta=args.output_fasta,
             output_tax_mapping=args.output_tax_mapping,
             force=args.force,
+            progress=args.progress,
         )
         logger.info(f"FASTA written to: {fasta_path}")
         logger.info(f"Taxonomy mapping written to: {tax_mapping_path}")

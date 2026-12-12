@@ -76,6 +76,7 @@ def prepare_build_db(
     dataset: str | None = None,
     mirror: str | None = None,
     force: bool = False,
+    progress: bool = False,
 ) -> tuple[Path, Path]:
     """Prepare FASTA and taxonomy mapping inputs for target DB creation.
 
@@ -89,6 +90,9 @@ def prepare_build_db(
 
     The taxonomy mapping is parsed from UniProtKB FASTA headers with the
     shape ``>sp|ACCESSION|... OX=TAXID`` or ``>tr|ACCESSION|... OX=TAXID``.
+
+    With *progress*, each downloaded FASTA file shows a progress bar on
+    stderr.
 
     Raises:
         ValueError: If *input_fasta* is given with *dataset* or *mirror*, or
@@ -111,6 +115,7 @@ def prepare_build_db(
             dataset=dataset or DEFAULT_DATASET,
             mirror=mirror or DEFAULT_MIRROR,
             force=force,
+            progress=progress,
         )
     tax_mapping_path = Path(output_tax_mapping)
     write_uniprot_tax_mapping(fasta_path, tax_mapping_path)
@@ -193,6 +198,7 @@ def download_uniprot_fasta(
     dataset: str = DEFAULT_DATASET,
     mirror: str = DEFAULT_MIRROR,
     force: bool = False,
+    progress: bool = False,
 ) -> Path:
     """Download a UniProtKB FASTA dataset from the current release.
 
@@ -208,6 +214,8 @@ def download_uniprot_fasta(
 
     When *output_fasta* already exists, it is kept unless *force* is set. It
     must then have been downloaded for the same *dataset*.
+
+    With *progress*, each FASTA file shows a progress bar on stderr.
     """
     if dataset not in DATASET_FILES:
         raise ValueError(
@@ -246,7 +254,9 @@ def download_uniprot_fasta(
         for release_file in files:
             part = _staging_path(output_path, label=release_file.name)
             parts.append(part)
-            download_file_from_url(release_file.url, part, md5=release_file.md5)
+            download_file_from_url(
+                release_file.url, part, md5=release_file.md5, progress=progress
+            )
         staged = _join_parts(parts, output_path)
         _install_fasta(staged, output_path)
         os.replace(metalink, release_metalink_path(output_path))

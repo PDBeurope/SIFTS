@@ -95,7 +95,8 @@ pdbe_sifts build_db -i /my/path/to/uniprot.fasta.gz \
 With `trembl` or `all`, plan for much more of everything than Swiss-Prot
 needs. The download needs about twice its size in free disk space while it
 runs, or more if `--output-fasta` doesn't end in `.gz` (the file is then
-decompressed). `build_db` takes hours and needs hundreds of GB of disk for the
+decompressed). Pass `--progress` to see how far the download has got.
+`build_db` takes hours and needs hundreds of GB of disk for the
 MMseqs2 index. `sequence_match` finds more hits per entity, so it makes more
 UniProt API requests (see [UniProt metadata](#uniprot-metadata)). TrEMBL
 hits score lower than Swiss-Prot hits with the same annotation score, so

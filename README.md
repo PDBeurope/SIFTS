@@ -72,7 +72,7 @@ docker run --rm --user "$(id -u):$(id -g)" -v "$PWD:/data" pdbegroup/sifts \
 
 ---
 
-## Quick start
+## Quickstart
 
 The [quickstart notebook](https://github.com/PDBeurope/SIFTS/blob/master/notebooks/quickstart.ipynb)
 walks through the whole pipeline on one PDB entry, with the CLI command and

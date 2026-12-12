@@ -14,6 +14,7 @@ import funcy
 import requests
 from dateutil.relativedelta import WE, relativedelta
 from requests.adapters import HTTPAdapter
+from tqdm import tqdm
 from urllib3.util.retry import Retry
 
 from pdbe_sifts.base.exceptions import AccessionNotFound, ObsoleteUniProtError
@@ -394,8 +395,20 @@ def build_uniprot_pdb_duckdb(
     return db_path
 
 
+def _content_length(response: requests.Response) -> int | None:
+    """Return the size of *response*'s body as it is written, if known.
+
+    With a ``Content-Encoding``, the body is decoded while it is read, so
+    ``Content-Length`` (the encoded size) doesn't match the bytes written.
+    """
+    length = response.headers.get("Content-Length")
+    if length is None or response.headers.get("Content-Encoding"):
+        return None
+    return int(length)
+
+
 def download_file_from_url(
-    url: str, output_file: str, md5: str | None = None
+    url: str, output_file: str, md5: str | None = None, progress: bool = False
 ) -> None:
     """
     Downloads a file from a URL. Retries up to 5 times with exponential
@@ -414,6 +427,7 @@ def download_file_from_url(
         md5 (str | None): Expected MD5 checksum of the file, as a hex string.
             When given, the checksum is computed during the download and a
             mismatch raises ``ValueError`` without writing ``output_file``.
+        progress (bool): Show a progress bar on stderr while downloading.
     """
     logger.info(f"Downloading {url} to {output_file}")
 
@@ -428,7 +442,17 @@ def download_file_from_url(
         )
     )
     try:
-        with requests.Session() as s, open(tmp_path, "xb") as f:
+        with (
+            requests.Session() as s,
+            open(tmp_path, "xb") as f,
+            tqdm(
+                desc=url.rsplit("/", 1)[-1],
+                unit="B",
+                unit_scale=True,
+                unit_divisor=1024,
+                disable=not progress,
+            ) as bar,
+        ):
             s.mount("https://", adapter)
             s.mount("http://", adapter)
             for attempt in range(1, _DOWNLOAD_ATTEMPTS + 1):
@@ -437,10 +461,12 @@ def download_file_from_url(
                     f.seek(0)
                     f.truncate()
                     hasher = hashlib.md5(usedforsecurity=False)
+                    bar.reset(total=_content_length(r))
                     try:
                         for chunk in r.iter_content(chunk_size=1024 * 1024):
                             f.write(chunk)
                             hasher.update(chunk)
+                            bar.update(len(chunk))
                         break
                     except (
                         requests.exceptions.ChunkedEncodingError,
