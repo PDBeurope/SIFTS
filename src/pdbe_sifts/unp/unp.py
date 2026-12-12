@@ -20,12 +20,12 @@ from lxml.etree import XMLSyntaxError
 
 from pdbe_sifts.base.exceptions import ObsoleteUniProtError
 from pdbe_sifts.base.log import logger
-from pdbe_sifts.base.paths import uniprot_cache_dir as get_uniprot_cache_dir
 from pdbe_sifts.base.utils import (
     fetch_uniprot_file,
     safe_join,
     validate_uniprot_accession,
 )
+from pdbe_sifts.config import uniprot_cache_dir as get_uniprot_cache_dir
 
 COLORS = {
     "white": 0,

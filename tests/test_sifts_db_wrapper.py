@@ -4,6 +4,7 @@ from types import SimpleNamespace
 
 import duckdb
 import pytest
+
 from pdbe_sifts.database.sifts_db_wrapper import (
     SiftsDB,
     residue_to_dict,
@@ -161,3 +162,17 @@ class TestSiftsDB:
         tables = {row[0] for row in conn.execute("SHOW TABLES").fetchall()}
         assert "sifts_xref_segment" in tables
         assert "sifts_xref_residue" in tables
+
+    @pytest.mark.parametrize("kind", ["missing", "file"])
+    def test_bulk_load_rejects_input_that_is_not_a_directory(
+        self, db, tmp_path, kind
+    ):
+        sdb, _ = db
+        input_dir = tmp_path / "segments"
+        if kind == "file":
+            input_dir.write_text("not a directory")
+
+        with pytest.raises(
+            FileNotFoundError, match="Input directory not found"
+        ):
+            sdb.bulk_load_from_entries(input_dir)

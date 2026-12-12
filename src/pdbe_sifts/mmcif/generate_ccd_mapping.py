@@ -13,6 +13,7 @@ import gemmi
 import requests
 
 from pdbe_sifts.base import utils
+from pdbe_sifts.base.log import logger
 
 
 def parse_ccd_file(ccd_cif_file, ccd_mapping_file):
@@ -23,7 +24,7 @@ def parse_ccd_file(ccd_cif_file, ccd_mapping_file):
         ccd_mapping_file: Output path for three_to_one_letter_mapping.csv.
     """
     # Open output three_to_one_letter_mapping.csv file for writing
-    print(f"Writing the three_to_one_mapping.csv: {ccd_mapping_file}")
+    logger.info(f"Writing the three_to_one_mapping.csv: {ccd_mapping_file}")
     with open(ccd_mapping_file, "w", newline="") as f:
         writer = csv.writer(f)
         # Read PDBe CCD CIF file
@@ -51,7 +52,7 @@ def parse_ccd_file(ccd_cif_file, ccd_mapping_file):
 
 # Path of the CCD cif file from PDBe FTP area
 DEFAULT_CCD_URL = (
-    "https://ftp.ebi.ac.uk/pub/databases/msd/pdbechem_v2/ccd/components.cif"
+    "http://ftp.ebi.ac.uk/pub/databases/msd/pdbechem_v2/ccd/components.cif"
 )
 
 
@@ -98,20 +99,13 @@ def generate_mapping_to_cache(
 
     Args:
         url: URL of the CCD CIF file.
-        csv_path: Destination path for the CSV. When None, the configured cache
-            path is used (``conf.cache.three_to_one``).
-
-    Raises:
-        ValueError: If no csv_path is provided and the config key is unset.
+        csv_path: Destination path for the CSV. When None, the configured
+            path is used (see ``get_conf_three_to_one_csv_path``).
     """
     if csv_path is None:
-        from pdbe_sifts.base.paths import get_conf_three_to_one_csv_path
+        from pdbe_sifts.config import get_conf_three_to_one_csv_path
 
         csv_path = get_conf_three_to_one_csv_path()
-        if csv_path is None:
-            raise ValueError(
-                "conf.cache.three_to_one is not set and no csv_path was provided."
-            )
 
     csv_path = Path(csv_path)
     csv_path.parent.mkdir(parents=True, exist_ok=True)
@@ -167,7 +161,7 @@ def main():
         if not ccd_file.exists():
             utils.download_file_from_url(args.ccd_url, ccd_file)
         else:
-            print(f"Using existing ccd file: {ccd_file}")
+            logger.info(f"Using existing ccd file: {ccd_file}")
 
     output_path = Path(args.output_path)
     output_path.mkdir(parents=True, exist_ok=True)

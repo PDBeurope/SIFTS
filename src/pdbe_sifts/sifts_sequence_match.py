@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
 """
-SIFTS global mappings generator.
+SIFTS sequence match generator.
 
-This module performs global sequence–structure mappings for PDB entries
+This module matches the sequences of PDB entries to reference sequences
 using MMseqs2 or BLASTP. It extracts sequences from mmCIF files, builds
 FASTA files, runs alignments, and parses the resulting hits into ranked
 mappings stored in DuckDB.
@@ -14,9 +14,13 @@ from pathlib import Path
 from timeit import default_timer as timer
 
 from pdbe_sifts.base.log import logger
+from pdbe_sifts.config import get_conf_mmseqs_min_seq_id
 from pdbe_sifts.sequence_match.blastp import BlastP
 from pdbe_sifts.sequence_match.mmseqs_search import MmSearch
-from pdbe_sifts.sequence_match.sequence_match_parser import SequenceMatchParser
+from pdbe_sifts.sequence_match.sequence_match_parser import (
+    IDENTITY_CUTOFF,
+    SequenceMatchParser,
+)
 from pdbe_sifts.sifts_fasta_builder import FastaBuilder
 
 
@@ -46,7 +50,8 @@ class SiftsSequenceMatch:
             unp_csv: Optional CSV with pre-fetched UniProt metadata
                      (columns: accession, provenance, annotation_score).
                      pdb_cross_references are populated separately from the
-                     local DuckDB index built by ``pdbe_sifts init``.
+                     local DuckDB index built by
+                     ``pdbe_sifts download_prereqs``.
             tool: Alignment tool ('mmseqs' or 'blastp'). Default: 'mmseqs'.
             threads: Number of CPU threads to use.
             batch_size: Number of CIF files per batch when processing a .txt list.
@@ -156,11 +161,22 @@ class SiftsSequenceMatch:
     # Main pipeline
     # ------------------------------------------------------------------
 
+    def _identity_cutoff(self) -> float:
+        """Return the minimum sequence identity of the hits to keep.
+
+        MMseqs2 hits are filtered with the configured MMseqs2 minimum sequence
+        identity, the same value the search itself uses. BLASTP has no such
+        setting, so its hits are filtered with :data:`IDENTITY_CUTOFF`.
+        """
+        if self.tool == "mmseqs":
+            return get_conf_mmseqs_min_seq_id()
+        return IDENTITY_CUTOFF
+
     def process(self) -> None:
         """Run the complete mapping pipeline.
 
         Creates (or recreates) a result directory named
-        ``{out_dir}/{tool}_{entry_name}_{date}/`` and writes all outputs
+        ``{out_dir}/{tool}_{entry_name}/`` and writes all outputs
         there: the generated FASTA, the raw hits TSV, and hits.duckdb.
         """
         logger.info(f"Processing [{self.input_file}]")
@@ -182,12 +198,14 @@ class SiftsSequenceMatch:
             hits_path,
             result_dir,
             unp_csv=self.unp_csv,
+            identity_cutoff=self._identity_cutoff(),
             tax_tsv=self.tax_tsv,
         ).parse()
         duckdb_file_path = Path(result_dir) / "hits.duckdb"
         if duckdb_file_path.stat().st_size == 0:
             logger.info(
-                "Success run. However not hit returned. Please adapt your parameters in the config file.(ex: min-seq-id)."
+                "Run completed without hits. Try a lower --mmseqs-min-seq-id "
+                "or a higher --mmseqs-sensitivity."
             )
         end = timer()
         logger.info(
@@ -196,7 +214,7 @@ class SiftsSequenceMatch:
 
 
 def run() -> None:
-    """Command-line entry point for generating SIFTS global mappings.
+    """Command-line entry point for generating SIFTS sequence matches.
 
     Accepts a single mmCIF file, a FASTA file, or a text file listing
     mmCIF paths, runs an alignment against a reference sequence database

@@ -14,6 +14,7 @@ import multiprocessing
 from concurrent.futures import ProcessPoolExecutor, as_completed
 from pathlib import Path
 
+from pdbe_sifts import config
 from pdbe_sifts.base.log import logger
 from pdbe_sifts.mmcif import extract_entities
 
@@ -193,6 +194,8 @@ class FastaBuilder:
             with ProcessPoolExecutor(
                 max_workers=self.threads,
                 mp_context=multiprocessing.get_context("spawn"),
+                initializer=config.configure,
+                initargs=(config.get_settings(),),
             ) as pool:
                 futures = {
                     pool.submit(self._process_single_cif, fp): fp

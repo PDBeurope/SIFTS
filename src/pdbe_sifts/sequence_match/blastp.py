@@ -19,7 +19,7 @@ import subprocess
 from pathlib import Path
 
 from pdbe_sifts.base.log import logger
-from pdbe_sifts.base.paths import get_conf_blastp_evalue
+from pdbe_sifts.config import get_conf_blastp_evalue
 from pdbe_sifts.sequence_match.base_alignment_search import AlignmentSearch
 
 

@@ -101,8 +101,9 @@ class XRefResidue(NamedTuple):
         dbentry_id: Internal database entry identifier.
         accession: UniProt accession.
         name: UniProt entry name.
-        type: Residue type label (e.g. ``"Natural"``, ``"Insertion"``,
-            ``"Modified"``, ``"Chromophore"``).
+        type: Annotation type from ``_struct_ref_seq_dif`` (e.g.
+            ``"Engineered mutation"``, ``"Expression tag"``, ``"Insertion"``);
+            ``None`` for residues without an annotation.
         unp_one_letter_code: UniProt residue (one-letter code).
         pdb_one_letter_code: PDB residue (one-letter code; ``"X"`` if modified).
         chem_comp_id: Three-letter CCD code (e.g. ``"ALA"``, ``"MSE"``).
@@ -180,17 +181,39 @@ def process_seg_csv_line(row, sifts_seg_col=26):
 
 @log_durations(logger.debug)
 def read_prev_csv(file_name):
+    """Read the previous segment CSV into the lookup used by track_mapping_change.
+
+    Returns:
+        ``{pdb: {entity: {struct_asym_id: {accession: {pdb_start: [
+        "pdb_end,unp_start,unp_end", ...]}}}}}``, with every key and value a
+        string. Blank segments (no accession) are left out. Empty if
+        ``file_name`` doesn't exist.
     """
-    Reads previous week seg csv and stores following info to compare it to the new data
-    returns dict_of_dict storing following @params
-    pdb, entity, struct_asym_id, accession, unp_start, pdb_start, unp_end, pdb_end
-    """
-    data = []
+    prev_info = {}
     if os.path.exists(file_name):
         with gzip.open(file_name, "rt") as csvfile:
-            for row in csv.reader(csvfile):
-                data.append(XRefSegment(*row))
-    return data
+            # write_seg_csv quotes fields with "|"
+            for row in csv.reader(csvfile, quotechar="|"):
+                fields = process_seg_csv_line(row)
+                # Blank segments have no accession and aren't tracked
+                if not fields or not fields[3]:
+                    continue
+                (
+                    pdb,
+                    entity,
+                    struct_asym_id,
+                    accession,
+                    unp_start,
+                    pdb_start,
+                    unp_end,
+                    pdb_end,
+                ) = fields
+                prev_info.setdefault(pdb, {}).setdefault(entity, {}).setdefault(
+                    struct_asym_id, {}
+                ).setdefault(accession, {}).setdefault(pdb_start, []).append(
+                    ",".join([pdb_end, unp_start, unp_end])
+                )
+    return prev_info
 
 
 @log_durations(logger.debug)
@@ -200,6 +223,9 @@ def track_mapping_change(data, seg_file_name, res_file_name):
     @output= track_data, which is a list_of_list with following format
         [pdb, entity, struct_asym_id, accession, unp_start, pdb_start,
         unp_end, pdb_end, mapping_changed_flag, what_changed]
+
+    Segments of the previous csv that the new data no longer has are reported
+    as "Removed segment", with their previous positions.
     """
 
     track_data = []  # list of list
@@ -207,6 +233,8 @@ def track_mapping_change(data, seg_file_name, res_file_name):
         prev_info = read_prev_csv(seg_file_name)
     else:
         prev_info = {}
+    # The mapped segments of the new data, to find the removed ones
+    current = set()
     for row in data:
         delta_flag = False
         delta = ""
@@ -220,8 +248,20 @@ def track_mapping_change(data, seg_file_name, res_file_name):
             unp_end,
             pdb_end,
         ) = process_seg_csv_line(row)
+        # The previous CSV is read back as strings
+        pdb, entity, struct_asym_id = str(pdb), str(entity), str(struct_asym_id)
         pdb_start = str(pdb_start)
         if accession:
+            current.add(
+                (
+                    pdb,
+                    entity,
+                    struct_asym_id,
+                    accession,
+                    pdb_start,
+                    ",".join([str(pdb_end), str(unp_start), str(unp_end)]),
+                )
+            )
             if pdb in prev_info:
                 if entity in prev_info[pdb]:
                     if struct_asym_id in prev_info[pdb][entity]:
@@ -280,6 +320,38 @@ def track_mapping_change(data, seg_file_name, res_file_name):
                         delta,
                     )
                 )
+
+    for pdb, entities in prev_info.items():
+        for entity, chains in entities.items():
+            for struct_asym_id, accessions in chains.items():
+                for accession, starts in accessions.items():
+                    for pdb_start, prev_segs in starts.items():
+                        for prev_seg in prev_segs:
+                            key = (
+                                pdb,
+                                entity,
+                                struct_asym_id,
+                                accession,
+                                pdb_start,
+                                prev_seg,
+                            )
+                            if key in current:
+                                continue
+                            pdb_end, unp_start, unp_end = prev_seg.split(",")
+                            track_data.append(
+                                (
+                                    pdb,
+                                    entity,
+                                    struct_asym_id,
+                                    accession,
+                                    unp_start,
+                                    pdb_start,
+                                    unp_end,
+                                    pdb_end,
+                                    True,
+                                    "Removed segment",
+                                )
+                            )
 
     return track_data
 
@@ -426,9 +498,30 @@ def write_res_csv(out_dir, pdbid, data):
                 sw.writerow(fix_values(item2))
 
 
+def chain_segments(segs, chain_obj: Chain, iso=None):
+    """Return the segments of *chain_obj* that its residue rows refer to.
+
+    A non-chimera chain has one set of segments per accession, so only those
+    whose ``reference_acc`` is *iso* are returned. A chimera chain has a
+    single set shared by all its accessions.
+    """
+    return [
+        s
+        for s in segs
+        if s.entity_id == chain_obj.entity_id
+        and s.struct_asym_id == chain_obj.struct_asym_id
+        and (chain_obj.is_chimera or s.reference_acc == iso)
+    ]
+
+
 @log_durations(logger.debug)
 def insert_residues(
-    chain_obj: Chain, unp_object=None, iso_acc=None, canonical=False, conn=None
+    chain_obj: Chain,
+    unp_object=None,
+    iso_acc=None,
+    canonical=False,
+    conn=None,
+    segments=(),
 ):
     """Build a list of :class:`XRefResidue` rows for all residues in a chain.
 
@@ -448,6 +541,9 @@ def insert_residues(
         canonical: Fallback ``canonical_acc`` flag used when *iso_acc* is
             ``None``.
         conn: Unused database connection placeholder (reserved for future use).
+        segments: The :class:`XRefSegment` rows of this chain and mapping
+            (see :func:`chain_segments`). Each residue's ``unp_segment_id`` is
+            the ``id`` of the segment whose PDB range covers it.
 
     Returns:
         List of :class:`XRefResidue` named tuples, one per residue position
@@ -469,6 +565,12 @@ def insert_residues(
             )
         else:
             tax_id = None
+
+    def segment_id(pdb_seq_id):
+        return next(
+            (s.id for s in segments if s.pdb_start <= pdb_seq_id <= s.pdb_end),
+            None,
+        )
 
     res: list[tuple] = []
     index = 1
@@ -514,6 +616,7 @@ def insert_residues(
                     index,
                     r,
                     mapped,
+                    segment_id(r.n),
                 )
             else:
                 best_flag = False
@@ -552,7 +655,7 @@ def insert_residues(
                         index,
                         chain_obj.auth_asym_id,
                         chain_obj.struct_asym_id,
-                        1,  # TODO: UNP_SEGMENT_ID
+                        segment_id(r.n),  # UNP_SEGMENT_ID
                         int(r.auth_n) if r.auth_n else None,
                         r.auth_ins if r.auth_ins else " ",
                         r.n,
@@ -599,6 +702,7 @@ def process_chromophores(
     index,
     r,
     mapped,
+    unp_segment_id,
 ):
     """Append one :class:`XRefResidue` row per UniProt position for a chromophore residue.
 
@@ -621,6 +725,7 @@ def process_chromophores(
         index: 1-based ordinal for the current residue position.
         r: Residue object for the chromophore.
         mapped: ``True`` if the residue has a UniProt mapping.
+        unp_segment_id: ``id`` of the segment that covers the residue.
 
     Returns:
         Updated *res* list with the new rows appended.
@@ -664,7 +769,7 @@ def process_chromophores(
                 index,
                 chain_obj.auth_asym_id,
                 chain_obj.struct_asym_id,
-                1,  # TODO: UNP_SEGMENT_ID
+                unp_segment_id,
                 int(r.auth_n) if r.auth_n else None,
                 r.auth_ins if r.auth_ins else " ",
                 r.n,
@@ -769,7 +874,12 @@ def insert_mappings(out_dir, entry_obj: Entry, nf90_mode, conn=None):
 
             if not nf90_mode:
                 xref_residue.append(
-                    insert_residues(chain_obj, canonical=True, conn=conn)
+                    insert_residues(
+                        chain_obj,
+                        canonical=True,
+                        conn=conn,
+                        segments=chain_segments(segs, chain_obj),
+                    )
                 )
 
         # A shared one for all the accessions
@@ -816,6 +926,7 @@ def insert_mappings(out_dir, entry_obj: Entry, nf90_mode, conn=None):
                         iso_acc=iso,
                         canonical=True,
                         conn=conn,
+                        segments=chain_segments(segs, chain_obj),
                     )
                 )
 
@@ -990,7 +1101,11 @@ def process_non_chimera(
         if not nf90_mode:
             xref_residue.append(
                 insert_residues(
-                    chain_obj, unp_object=unp_obj, iso_acc=iso, conn=conn
+                    chain_obj,
+                    unp_object=unp_obj,
+                    iso_acc=iso,
+                    conn=conn,
+                    segments=chain_segments(segs, chain_obj, iso),
                 )
             )
 

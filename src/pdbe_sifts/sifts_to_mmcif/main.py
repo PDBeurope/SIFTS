@@ -5,6 +5,7 @@ Description: Main program to write sifts annotations in mmCIF file
 
 import argparse
 import gzip
+import io
 import shutil
 import tempfile
 from pathlib import Path
@@ -33,6 +34,15 @@ from pdbe_sifts.sifts_to_mmcif.read_sifts_csv import (
 )
 
 
+def _uncompressed_size(path):
+    """Return the size in bytes of ``path``, decompressing it first if gzipped."""
+    path = Path(path)
+    if path.suffix != ".gz":
+        return path.stat().st_size
+    with gzip.open(path, "rb") as f:
+        return f.seek(0, io.SEEK_END)
+
+
 class ExportSIFTSTommCIF:
     """Write the updated mmcif file with sifts_data."""
 
@@ -48,7 +58,7 @@ class ExportSIFTSTommCIF:
         """Initialise the SIFTS-to-mmCIF exporter.
 
         Args:
-            input_cif (str | Path): Path to the input ``*_updated.cif.gz`` file.
+            input_cif (str | Path): Path to the input mmCIF file (``.cif`` or ``.cif.gz``).
             output_dir (str | Path): Directory where output mmCIF files will be
                 written.
             sifts_csv_dir (str | Path | None): Directory containing pre-computed
@@ -75,6 +85,21 @@ class ExportSIFTSTommCIF:
         self.track_changes = track_changes
         self.prev_run_dir = prev_run_dir
 
+    def close(self) -> None:
+        """Close the DuckDB connection, if one is open.
+
+        Safe to call more than once.
+        """
+        if self.conn is not None:
+            self.conn.close()
+            self.conn = None
+
+    def __enter__(self) -> "ExportSIFTSTommCIF":
+        return self
+
+    def __exit__(self, *exc_info) -> None:
+        self.close()
+
     def _check_mmcif_output(self, infile, outfile):
         """Verify that the output mmCIF file is at least as large as the input.
 
@@ -91,11 +116,12 @@ class ExportSIFTSTommCIF:
         logger.debug("Checking if the output file is more/equal to input file")
 
         if outfile.exists():
-            input_size = infile.stat().st_size
-            output_size = outfile.stat().st_size
+            # Compare uncompressed sizes; input may be plain CIF, output is gzipped
+            input_size = _uncompressed_size(infile)
+            output_size = _uncompressed_size(outfile)
             if output_size < input_size:
                 logger.warning(
-                    "Check output file- it's smaller than input) for "
+                    "Check output file - it's smaller than input) for "
                     f"{outfile} opsize vs insize --> {output_size} vs {input_size}"
                 )
                 comm_utils.check_output_mmcif(infile, outfile)
@@ -289,7 +315,7 @@ class ExportSIFTSTommCIF:
         self.sifts_delta_csv = None
         if self.track_changes and self.UnpDataFlag:
             base_sifts_dir = Path(self.sifts_updated_cif).parent
-            delta_suff = get_delta_csv_suffix(base_sifts_dir)
+            delta_suff = get_delta_csv_suffix(base_sifts_dir, self.entry_id)
             self.sifts_delta_csv = Path(
                 base_sifts_dir,
                 f"{self.entry_id}_delta_{delta_suff}.csv.gz",
@@ -412,7 +438,7 @@ class ExportSIFTSTommCIF:
         for cat in cat_to_copy:
             data = self.d_block.get_mmcif_category(f"_{cat}")
             if not data:
-                if cat == "_pdbx_sifts_unp_segments":
+                if cat == "pdbx_sifts_unp_segments":
                     raise NoSegmentsError(
                         "No segments written. This shouldn't happen"
                     )
@@ -474,7 +500,7 @@ def run():
     Command-line arguments:
         --entry: Optional PDB entry ID.  Derived from ``_entry.id`` in the CIF
             when omitted.
-        -i / --input-cif: Path to the input ``*_updated.cif.gz`` file.
+        -i / --input-cif: Path to the input mmCIF file (``.cif`` or ``.cif.gz``).
         -o / --output-dir: Directory for output files.
         -s / --sifts-csv-dir: Optional directory containing CSV SIFTS data.
         -d / --db-conn-str: DuckDB file path.
@@ -494,7 +520,7 @@ def run():
         "-i",
         "--input-cif",
         required=True,
-        help="Input CIF file to process (*_updated.cif.gz)",
+        help="Input mmCIF file to process (.cif / .cif.gz)",
     )
     parser.add_argument(
         "-o",
@@ -547,18 +573,15 @@ def run():
         entry_id = validate_entry_id(raw_id)
 
     track_changes = not args.no_track_changes
-    obj = ExportSIFTSTommCIF(
+    with ExportSIFTSTommCIF(
         args.input_cif,
         args.output_dir,
         args.sifts_csv_dir,
         args.db_conn_str,
         track_changes,
         args.prev_run_dir,
-    )
-    try:
+    ) as obj:
         obj.process_entry(entry_id)
-    finally:
-        obj.conn.close()
 
 
 if __name__ == "__main__":

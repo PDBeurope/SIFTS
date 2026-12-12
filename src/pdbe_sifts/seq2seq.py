@@ -221,25 +221,25 @@ class Seq2Seq:
             A dict with the following keys:
 
             * ``canonical``  (:class:`str`) — full deposited sequence,
-              sourced from ``_entity_poly_seq`` or ``_entity_poly``
-              one-letter fields as a fallback.
+                sourced from ``_entity_poly_seq`` or ``_entity_poly``
+                one-letter fields as a fallback.
             * ``coordinate`` (:class:`str`) — observed sequence from
-              ``_atom_site`` ATOM records.
+                ``_atom_site`` ATOM records.
             * ``alignment``  (:class:`Bio.Align.MultipleSeqAlignment` or
-              ``None``) — best (first) alignment object returned by
-              lalign36; ``None`` if alignment failed.
+                ``None``) — best (first) alignment object returned by
+                lalign36; ``None`` if alignment failed.
             * ``alignments`` (list[:class:`Bio.Align.MultipleSeqAlignment`]) —
-              all local alignment chunks returned by lalign36, ordered by
-              score.  Each chunk exposes ``[0]._al_start`` / ``[0]._al_stop``
-              (canonical positions) and ``[1]._al_start`` / ``[1]._al_stop``
-              (coordinate positions), both 1-based.  Empty list when
-              alignment failed.
+                all local alignment chunks returned by lalign36, ordered by
+                score.  Each chunk exposes ``[0]._al_start`` / ``[0]._al_stop``
+                (canonical positions) and ``[1]._al_start`` / ``[1]._al_stop``
+                (coordinate positions), both 1-based.  Empty list when
+                alignment failed.
             * ``annotated``  (:class:`str`) — human-readable three-line
-              UNP/ALG/PDB block; empty string on failure.
+                UNP/ALG/PDB block; empty string on failure.
             * ``identity``   (:class:`float`) — fraction of identical
-              positions in the best alignment (0.0–1.0).
+                positions in the best alignment (0.0–1.0).
             * ``coverage``   (:class:`float`) — fraction of the canonical
-              sequence covered by the aligned coordinate sequence (0.0–1.0).
+                sequence covered by the aligned coordinate sequence (0.0–1.0).
 
         Raises:
             FileNotFoundError: If :attr:`cif_file` does not exist.
@@ -468,7 +468,7 @@ def cli_run(
     else:
         results = run_all(input_cif, sample_fasta=sample_fasta)
         if not results:
-            print("No polypeptide entity/chain pairs found in CIF.")
+            logger.warning("No polypeptide entity/chain pairs found in CIF.")
             return
 
     _print_results(results)

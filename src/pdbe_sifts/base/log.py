@@ -75,7 +75,7 @@ def record_factory(*args, **kwargs):
 
 def _get_handler() -> logging.StreamHandler:
     """Return a console (StreamHandler) for the package logger."""
-    handler = logging.StreamHandler(sys.stdout)
+    handler = logging.StreamHandler(sys.stderr)
     handler.setFormatter(SensitiveFormatter(LOG_FORMAT, style="{"))
     return handler
 
@@ -99,6 +99,6 @@ except ValueError:
 try:
     import coloredlogs
 
-    coloredlogs.install(level=logLevel, logger=logger, stream=sys.stdout)
+    coloredlogs.install(level=logLevel, logger=logger, stream=sys.stderr)
 except ImportError:
     pass

@@ -1,305 +1,231 @@
 # CLI Reference
 
-All commands are invoked as:
+All commands are invoked as `pdbe_sifts [global options] COMMAND [options]`.
+Run `pdbe_sifts COMMAND --help` for the same information in the terminal.
+
+The section below is generated from the argument parser in
+`src/pdbe_sifts/cli.py` by [argparse_to_md](https://github.com/igrr/argparse_to_md).
+Do not edit it by hand: change the parser and run `pre-commit run argparse_to_md`.
+
+<!-- argparse_to_md:pdbe_sifts.cli:build_parser:subheading_level=2:pad_lists=1 -->
+## Usage:
+```
+pdbe_sifts [-h] [--version] [--log-level {DEBUG,INFO,WARNING,ERROR,CRITICAL}] [--base-dir BASE_DIR]
+           COMMAND ...
+```
+PDBe SIFTS mapping pipeline.
+
+Positional arguments:
+
+- `COMMAND`: Command to run. See 'pdbe_sifts COMMAND --help' for its options.
+
+Optional arguments:
+
+- `--version`: show program's version number and exit
+- `--log-level {DEBUG,INFO,WARNING,ERROR,CRITICAL}`: Set the logging verbosity level. Overrides the SIFTS_LOG_LEVEL environment variable.
+- `--base-dir BASE_DIR`: Path to the base directory for all files created by PDBe-SIFTS including the cache and database directories. Defaults to the current working directory.
+
+## Usage of `download_prereqs`:
 
 ```
-pdbe_sifts [--log-level LEVEL] <command> [options]
+pdbe_sifts download_prereqs [-h] [--unp-pdb-xref] [--ncbi-tax-db] [--ccd] [--force]
 ```
+Downloads the SIFTS prerequisite files.
 
-## Global flag
+Optional arguments of `download_prereqs`:
 
-| Flag | Default | Description |
-|------|---------|-------------|
-| `--log-level LEVEL` | `INFO` | Logging verbosity: `DEBUG`, `INFO`, `WARNING`, `ERROR`, `CRITICAL`. Overrides the `SIFTS_LOG_LEVEL` environment variable. |
-| `--version` | — | Print the installed `pdbe_sifts` version and exit. |
+- `--unp-pdb-xref`: SIFTS UniProt to PDB cross-reference file, uniprot_pdb.tsv.gz, from PDBe FTP.
+- `--ncbi-tax-db`: SIFTS NCBI taxonomy database, through ETE4 toolkit.
+- `--ccd`: SIFTS Complete Chemical Component Dictionary, components.cif, from PDBe FTP.
+- `--force`: Overwrite existing files.
 
-## Command overview
+## Usage of `prepare_build_db`:
 
-| Command | Description |
-|---------|-------------|
-| [`init`](#init) | Create the config and initialise the taxonomy, UniProt–PDB, and CCD caches |
-| [`show`](#show) | Print the fully resolved configuration |
-| [`update_ncbi`](#update_ncbi) | Force-update the local NCBI taxonomy database (ete4) |
-| [`prepare_build_db`](#prepare_build_db) | Prepare FASTA and taxonomy mapping inputs for database creation |
-| [`create_tax_file`](#create_tax_file) | Extract an accession-to-taxid TSV from a UniProtKB FASTA |
-| [`build_db`](#build_db) | Build a MMseqs2 or BLAST reference sequence database from a FASTA file |
-| [`fasta_build`](#fasta_build) | Extract entity sequences from mmCIF files and write a FASTA |
-| [`sequence_match`](#sequence_match) | Align PDB sequences against the reference DB and score hits into DuckDB |
-| [`segments`](#segments) | Generate SIFTS segment and residue mappings for a **single** mmCIF entry |
-| [`db_load`](#db_load) | Bulk-load segment/residue CSVs from the `segments` step into DuckDB |
-| [`sifts2mmcif`](#sifts2mmcif) | Inject SIFTS mappings into an annotated mmCIF file |
-| [`update_ccd_mapping`](#update_ccd_mapping) | Refresh the cached CCD three-to-one letter mapping when needed |
-| [`seq2seq`](#seq2seq) | Align canonical deposited sequences against coordinate sequences |
-
----
-
-## `init`
-
-Copy the built-in config template to the user config directory, initialise the
-NCBI taxonomy database, download the SIFTS UniProt–PDB cross-reference file,
-build its local DuckDB index, and generate the CCD mapping cache.
-
-```bash
-pdbe_sifts init [--dest PATH] [--force] [--base-dir PATH] [--nobackup-dir PATH] [--target-db PATH]
 ```
-
-| Flag | Default | Description |
-|------|---------|-------------|
-| `--dest PATH` | `PDBE_SIFTS_CONFIG` or `~/.config/pdbe_sifts/config.yaml` | Custom destination path for the config file |
-| `--force` | `False` | Overwrite an existing config file |
-| `--base-dir PATH` | unset | Directory for PDBe-SIFTS result files |
-| `--nobackup-dir PATH` | unset | Directory for large cache and temporary files |
-| `--target-db PATH` | unset | Reference search database used by later commands |
-
----
-
-## `show`
-
-Print the fully resolved configuration (defaults merged with user overrides).
-
-```bash
-pdbe_sifts show [--config PATH]
+pdbe_sifts prepare_build_db [-h] [--input-fasta INPUT_FASTA | --dataset {swissprot,trembl,all}]
+                            --output-fasta OUTPUT_FASTA --output-tax-mapping OUTPUT_TAX_MAPPING
+                            [--mirror {ebi,uniprot,expasy}] [--force] [--progress]
 ```
+Prepare FASTA and taxonomy mapping inputs for target database creation. Downloads a UniProtKB dataset (Swiss-Prot by default) when no input FASTA is provided.
 
-| Flag | Default | Description |
-|------|---------|-------------|
-| `--config PATH` | `~/.config/pdbe_sifts/config.yaml` | Path to a custom config file |
+Required arguments of `prepare_build_db`:
 
----
+- `--output-fasta OUTPUT_FASTA`: Destination FASTA path (.gz).
+- `--output-tax-mapping OUTPUT_TAX_MAPPING`: Destination ACCESSION-to-taxid TSV path.
 
-## `prepare_build_db`
+Optional arguments of `prepare_build_db`:
 
-Prepare a FASTA and its taxonomy mapping file, downloading UniProtKB/Swiss-Prot
-when no input FASTA is supplied.
+- `--input-fasta INPUT_FASTA`: Existing UniProtKB FASTA file (.fasta or .fasta.gz) to use instead of downloading one. Cannot be combined with --dataset.
+- `--dataset {swissprot,trembl,all}`: UniProtKB dataset to download from the current release: swissprot (reviewed, ~90 MB), trembl (unreviewed, ~40 GB) or all (both). Each file is checked against the MD5 checksum in RELEASE.metalink. The release version is recorded in <output-fasta>.release.json, and the metalink is kept as <output-fasta>.RELEASE.metalink. Default: swissprot. Cannot be combined with --input-fasta.
+- `--mirror {ebi,uniprot,expasy}`: UniProt mirror to download --dataset from: ebi (UK, ftp.ebi.ac.uk), uniprot (US, ftp.uniprot.org) or expasy (Switzerland, ftp.expasy.org). The release version and MD5 checksums are read from the same mirror. Default: ebi. Cannot be combined with --input-fasta.
+- `--force`: Overwrite an existing output FASTA. Without it, an existing download is kept, and must be of the same --dataset.
+- `--progress`: Show a progress bar on stderr while downloading --dataset.
 
-```bash
-pdbe_sifts prepare_build_db --output-fasta FASTA.gz --output-tax-mapping TAX.tsv [--input-fasta FASTA] [--force]
+## Usage of `create_tax_file`:
+
 ```
-
-| Flag | Required | Default | Description |
-|------|----------|---------|-------------|
-| `--output-fasta` | ✓ | — | Destination FASTA path |
-| `--output-tax-mapping` | ✓ | — | Destination accession-to-taxid TSV path |
-| `--input-fasta` | | downloaded Swiss-Prot | Existing plain or gzip-compressed UniProtKB FASTA |
-| `--force` | | `False` | Overwrite an existing output FASTA |
-
-## `create_tax_file`
-
-Extract taxonomy mappings from an existing plain or gzip-compressed UniProtKB
-FASTA without copying or downloading it.
-
-```bash
-pdbe_sifts create_tax_file --input-fasta FASTA[.gz] --output-tax-mapping TAX.tsv
+pdbe_sifts create_tax_file [-h] --input-fasta INPUT_FASTA --output-tax-mapping OUTPUT_TAX_MAPPING
 ```
+Create an ACCESSION-to-taxid TSV from UniProtKB FASTA headers.
 
-| Flag | Required | Description |
-|------|----------|-------------|
-| `--input-fasta` | ✓ | Input UniProtKB `.fasta` or `.fasta.gz` file |
-| `--output-tax-mapping` | ✓ | Output TSV path |
+Required arguments of `create_tax_file`:
 
-The TSV contains `ACCESSION<TAB>TAXID` rows without a header. Unsupported FASTA
-headers are skipped; the command fails if no compatible headers are found.
-Compatible headers begin with `sp|` or `tr|` and contain `OX=<taxid>`.
+- `--input-fasta INPUT_FASTA`: Input UniProtKB FASTA file (.fasta or .fasta.gz).
+- `--output-tax-mapping OUTPUT_TAX_MAPPING`: Destination ACCESSION-to-taxid TSV path.
 
-For an existing UniProtKB FASTA, create the taxonomy mapping and build the
-database directly:
+## Usage of `build_db`:
 
-```bash
-pdbe_sifts create_tax_file \
-  --input-fasta FASTA.gz \
-  --output-tax-mapping TAX.tsv
-
-pdbe_sifts build_db \
-  -i FASTA.gz \
-  -o OUTPUT_PATH \
-  -t TAX.tsv \
-  --tool mmseqs \
-  --threads 8
 ```
-
-For custom FASTA headers, create the headerless `sequence_id<TAB>tax_id` TSV
-yourself instead of using `create_tax_file`.
-
----
-
-## `build_db`
-
-Build an indexed reference sequence database from a FASTA file.
-
-```bash
-pdbe_sifts build_db -i FASTA -o OUTPUT_PATH -t TAX_FILE [--tool TOOL] [--threads N]
+pdbe_sifts build_db [-h] [--mmseqs-index-subset INT] -i INPUT_FILE [-o OUTPUT_PATH]
+                    -t TAX_MAPPING_FILE [--tool TOOL] [--threads THREADS]
 ```
+Create a reference target database that alignment tools can search against.
 
-| Flag | Required | Default | Description |
-|------|----------|---------|-------------|
-| `-i`, `--input-file` | ✓ | — | Input FASTA file |
-| `-o`, `--output-path` | ✓ | — | Output path for database files |
-| `-t`, `--tax-mapping-file` | ✓ | — | TSV file mapping sequence IDs to NCBI taxon IDs |
-| `--tool` | | `mmseqs` | Search back-end: `mmseqs` or `blastp` |
-| `--threads` | | `1` | Number of CPU threads |
+Required arguments of `build_db`:
 
-MMseqs2 accepts gzip-compressed FASTA input. When using `--tool blastp`, provide
-an input format supported by `makeblastdb`.
+- `-i INPUT_FILE`, `--input-file INPUT_FILE`: Path to the input FASTA file (with at least one sequence).
+- `-t TAX_MAPPING_FILE`, `--tax-mapping-file TAX_MAPPING_FILE`: File mapping sequence identifiers to taxonomic identifiers.
 
----
+Optional arguments of `build_db`:
 
-## `fasta_build`
+- `-o OUTPUT_PATH`, `--output-path OUTPUT_PATH`: Path prefix for the target database files. Defaults to BASE_DIR/.sifts/database/sp.db.
+- `--tool TOOL`: Tool to use for database creation ('mmseqs' or 'blastp'). Default: mmseqs.
+- `--threads THREADS`: Number of CPU threads to use.
 
-Extract entity-level amino acid sequences from mmCIF files and write a multi-FASTA file.
+MMseqs2 index options of `build_db`:
 
-```bash
-pdbe_sifts fasta_build -i INPUT -o OUTPUT_DIR [--threads N] [--batch-size N]
+- `--mmseqs-index-subset INT`: MMseqs2 createindex --index-subset bit flags (0-7): 1 = no headers, 2 = no prefiltering data, 4 = no aligned sequences. Use 2 for single-query searches. Default: 0.
+
+## Usage of `sequence_match`:
+
 ```
-
-| Flag | Required | Default | Description |
-|------|----------|---------|-------------|
-| `-i`, `--input-file` | ✓ | — | `.cif`, `.cif.gz`, `.fasta`, `.fa`, `.faa`, or `.txt` listing CIF paths |
-| `-o`, `--output-dir` | ✓ | — | Directory where the FASTA will be written |
-| `--threads` | | `1` | Parallel workers for `.txt` list processing |
-| `--batch-size` | | `100000` | CIF files per batch for `.txt` list processing |
-
----
-
-## `sequence_match`
-
-Align PDB entity sequences against the reference database, score hits with the SIFTS scoring function, and store results in DuckDB.
-
-```bash
-pdbe_sifts sequence_match -i INPUT [-o OUTPUT_DIR] [-d DB_FILE] [options]
+pdbe_sifts sequence_match [-h] [--mmseqs-sensitivity FLOAT] [--mmseqs-min-seq-id FLOAT]
+                          [--mmseqs-db-load-mode {0,1,2,3}] [--mmseqs-prefilter-mode {0,1,2}]
+                          [--blastp-evalue FLOAT] -i INPUT_FILE [-o OUTPUT_DIR] [-d DB_FILE]
+                          [--tool TOOL] [--unp-csv-file UNP_CSV_FILE] [--threads THREADS]
+                          [--batch-size BATCH_SIZE] [--tax-tsv TAX_TSV]
 ```
+Run alignment and scoring to generate SIFTS sequence matches. pdb_cross_references per UniProt accession are read from the local DuckDB index built by `pdbe_sifts download_prereqs`.
 
-| Flag | Required | Default | Description |
-|------|----------|---------|-------------|
-| `-i`, `--input-file` | ✓ | — | `.cif`, `.cif.gz`, `.fasta`, `.fa`, `.faa`, or `.txt` listing CIF paths |
-| `-o`, `--output-dir` | | config `base_dir` | Output directory for results |
-| `-d`, `--db-file` | | config `target_db` | Pre-built reference database path |
-| `--tool` | | `mmseqs` | Alignment tool: `mmseqs` or `blastp` |
-| `--unp-csv-file` | | `None` | CSV with accession metadata (accession, provenance, annotation_score, …) |
-| `--threads` | | `1` | Number of CPU threads |
-| `--batch-size` | | `100000` | CIF files per batch for `.txt` list processing |
-| `--tax-tsv` | | `None` | Query taxonomy overrides with columns `entry`, `entity`, `tax_id` |
+Required arguments of `sequence_match`:
 
-**Outputs:** `hits.duckdb` and `hits_<entry>.tsv` under
-`OUTPUT_DIR/{tool}_{entry_name}/` (for example, `OUTPUT_DIR/mmseqs_1abc/`).
+- `-i INPUT_FILE`, `--input-file INPUT_FILE`: Input file: a single mmCIF (.cif / .cif.gz), a FASTA (.fasta / .fa / .faa), or a text file listing mmCIF paths (.txt).
 
----
+Optional arguments of `sequence_match`:
 
-## `segments`
+- `-o OUTPUT_DIR`, `--output-dir OUTPUT_DIR`: Directory where all results will be written. Defaults to BASE_DIR.
+- `-d DB_FILE`, `--db-file DB_FILE`: Path to the preformatted sequence database (MMseqs or BLAST). Defaults to BASE_DIR/.sifts/database/sp.db.
+- `--tool TOOL`: Alignment tool to use ('mmseqs' or 'blastp'). Default: mmseqs.
+- `--unp-csv-file UNP_CSV_FILE`: Optional CSV with pre-fetched UniProt metadata (columns: accession, provenance, annotation_score). pdb_cross_references are populated separately from the local DuckDB index built by `pdbe_sifts download_prereqs`.
+- `--threads THREADS`: Number of CPU threads to use for parsing and searches.
+- `--batch-size BATCH_SIZE`: Number of CIF files to process per batch when using a .txt list (default: 100000).
+- `--tax-tsv TAX_TSV`: Optional TSV file overriding query_tax_id per (entry, entity) (columns: entry, entity, tax_id).
 
-Generate residue-level SIFTS segment and residue mappings for a single mmCIF entry.
+MMseqs2 search options of `sequence_match`:
 
-```bash
-pdbe_sifts segments -i CIF -o OUTPUT_DIR [-d DB] [-m MAPPING_FASTA] [options]
+- `--mmseqs-sensitivity FLOAT`: MMseqs2 sensitivity, 1-7.5 (higher is more sensitive and slower). Default: 5.7.
+- `--mmseqs-min-seq-id FLOAT`: MMseqs2 minimum sequence identity, 0-1. Default: 0.9.
+- `--mmseqs-db-load-mode {0,1,2,3}`: MMseqs2 database load mode (2 = memory-mapped). Default: 0.
+- `--mmseqs-prefilter-mode {0,1,2}`: MMseqs2 prefilter mode (0 = k-mer, 1 = ungapped, 2 = none). Use 1 for single-query searches. Default: 0.
+
+BLASTP options of `sequence_match`:
+
+- `--blastp-evalue FLOAT`: BLASTP e-value cut-off for saving hits. Default: 10.0.
+
+## Usage of `fasta_build`:
+
 ```
-
-| Flag | Required | Default | Description |
-|------|----------|---------|-------------|
-| `-i`, `--input-cif` | ✓ | — | Input CIF file (`.cif` or `.cif.gz`) |
-| `-o`, `--output-dir` | ✓ | — | Output directory for per-entry CSV files |
-| `-d`, `--db-file` | ✗* | — | DuckDB hits file from `sequence_match` |
-| `-m`, `--mapping` | ✗* | — | Existing custom FASTA with headers `>{entry_id}|{auth_asym_id}|{sequence_id}[|{name}]` |
-| `--entry` | | derived from CIF | Override the PDB entry ID |
-| `--nf90` | | `False` | Enable NF90 mode (disables ≥ 90 % identity filter) |
-| `--no-connectivity` | | connectivity on | Disable connectivity correction |
-| `--tax-tsv` | | `None` | Taxonomy overrides with columns `entity_id`, `tax_id` |
-
-*At least one of `-d` or `-m` is required.
-
-**Outputs:** Flat gzip CSVs under `{output_dir}/`:
-
-- `{entry_id}_seg.csv.gz` — one row per contiguous aligned range
-- `{entry_id}_res.csv.gz` — one row per mapped PDB residue
-
----
-
-## `db_load`
-
-Bulk-load the per-entry CSV files produced by `segments` into DuckDB.
-
-```bash
-pdbe_sifts db_load -i INPUT_DIR -d DUCKDB
+pdbe_sifts fasta_build [-h] -i INPUT_FILE -o OUTPUT_DIR [--threads THREADS]
+                       [--batch-size BATCH_SIZE]
 ```
+Build a query FASTA from mmCIF files.
 
-| Flag | Required | Default | Description |
-|------|----------|---------|-------------|
-| `-i`, `--input-dir` | ✓ | — | Directory containing `*_seg.csv.gz` and `*_res.csv.gz` files |
-| `-d`, `--duckdb` | ✓ | — | Path to the DuckDB file |
+Required arguments of `fasta_build`:
 
-**Populates** tables `sifts_xref_segment` and `sifts_xref_residue` in the DuckDB file.
+- `-i INPUT_FILE`, `--input-file INPUT_FILE`: Input file (.cif, .cif.gz, .fasta, .fa, .faa, or .txt list of CIF paths).
+- `-o OUTPUT_DIR`, `--output-dir OUTPUT_DIR`: Directory where the generated FASTA will be written.
 
----
+Optional arguments of `fasta_build`:
 
-## `sifts2mmcif`
+- `--threads THREADS`: Number of parallel workers for .txt list processing (default: 1).
+- `--batch-size BATCH_SIZE`: Number of CIF files per batch for .txt list processing (default: 100000).
 
-Inject SIFTS mappings into an mmCIF file by populating the `_pdbx_sifts_xref_db_segments` and `_pdbx_sifts_xref_db` categories.
+## Usage of `segments`:
 
-```bash
-pdbe_sifts sifts2mmcif -i CIF -o OUTPUT_DIR (-d DUCKDB | -s CSV_DIR) [options]
 ```
-
-| Flag | Required | Default | Description |
-|------|----------|---------|-------------|
-| `-i`, `--input-cif` | ✓ | — | Input CIF file |
-| `-o`, `--output-dir` | ✓ | — | Output directory for SIFTS-annotated mmCIF files |
-| `-d`, `--db-file` | ✗* | — | DuckDB file containing segment data |
-| `-s`, `--sifts-csv-dir` | ✗* | — | Flat directory with `{entry}_seg.csv.gz` / `_res.csv.gz` files |
-| `--entry` | | derived from CIF | Override the PDB entry ID |
-| `-T`, `--no-track-changes` | | tracking on | Disable delta tracking against a previous run |
-| `-p`, `--prev-run-dir` | | — | Directory containing a previous run's `sifts_only.mmcif` for delta comparison |
-
-*Exactly one of `-d` or `-s` is required.
-
----
-
-## `update_ncbi`
-
-Force-update the local NCBI taxonomy database used for taxonomic scoring.
-
-```bash
-pdbe_sifts update_ncbi
+pdbe_sifts segments [-h] -i INPUT_CIF -o OUTPUT_DIR [-d DB_FILE] [--nf90] [--no-connectivity]
+                    [-m MAPPING] [--entry ENTRY] [--tax-tsv TAX_TSV]
 ```
+Generate SIFTS segments for a single mmCIF entry.
 
-No flags. Downloads the latest taxonomy dump from NCBI via ete4.
+Required arguments of `segments`:
 
----
+- `-i INPUT_CIF`, `--input-cif INPUT_CIF`: Input CIF file (.cif / .cif.gz).
+- `-o OUTPUT_DIR`, `--output-dir OUTPUT_DIR`: Output directory for CSV files.
 
-## `update_ccd_mapping`
+Optional arguments of `segments`:
 
-Check the remote CCD release date and regenerate the cached three-to-one letter
-mapping only when the remote source is newer.
+- `-d DB_FILE`, `--db-file DB_FILE`: DuckDB file path. Optional when -m/--mapping is provided.
+- `--nf90`: Enable UniRef90 mode (default: False).
+- `--no-connectivity`: Disable connectivity mode (default: enabled).
+- `-m MAPPING`, `--mapping MAPPING`: Path to a custom FASTA mapping with headers >{entry_id}|{auth_asym_id}|{sequence_id}[|{name}].
+- `--entry ENTRY`: PDB entry ID. If omitted, derived from _entry.id in the CIF.
+- `--tax-tsv TAX_TSV`: Optional TSV file overriding the taxonomy ID per entity (columns: entity_id, tax_id).
 
-```bash
-pdbe_sifts update_ccd_mapping
+## Usage of `db_load`:
+
 ```
-
-No flags. Run `pdbe_sifts init` first so the cache path is configured.
-
----
-
-## `seq2seq`
-
-Align each polypeptide entity's canonical deposited sequence against its
-coordinate sequence.
-
-```bash
-pdbe_sifts seq2seq -i CIF [-e ENTITY_ID] [-c CHAIN_ID] [--sample-fasta FASTA]
+pdbe_sifts db_load [-h] -i INPUT_DIR -d DUCKDB
 ```
+Bulk-load segment/residue CSVs from segments generation into DuckDB.
 
-| Flag | Required | Default | Description |
-|------|----------|---------|-------------|
-| `-i`, `--input-cif` | ✓ | — | Input mmCIF file |
-| `-e`, `--entity-id` | | all polypeptide entities | Process one entity ID |
-| `-c`, `--chain-id` | | all chains | Process one author chain ID |
-| `--sample-fasta` | | `None` | Canonical sequences with headers `>{entity_id}|{chain_id1},{chain_id2}` |
+Required arguments of `db_load`:
 
----
+- `-i INPUT_DIR`, `--input-dir INPUT_DIR`: Directory containing the {entry}_seg.csv.gz and {entry}_res.csv.gz files written by the segments command.
+- `-d DUCKDB`, `--duckdb DUCKDB`: Path to the DuckDB file.
 
-## Environment variables
+## Usage of `update_ccd_mapping`:
 
-| Variable | Default | Description |
-|----------|---------|-------------|
-| `PDBE_SIFTS_CONFIG` | platform config directory | Custom path to the user configuration file |
-| `SIFTS_LOG_LEVEL` | `INFO` | Logging verbosity (overridden by `--log-level`) |
-| `SIFTS_N_PROC` | auto | Number of internal threads per worker |
-| `SIFTS_NO_CACHE_ALL` | unset | If set, disables the UniProt pickle cache |
-| `SLURM_CPUS_PER_TASK` | unset | Detected automatically on SLURM clusters |
+```
+pdbe_sifts update_ccd_mapping [-h]
+```
+Check whether the remote CCD file is newer than the cached three_to_one_letter_mapping.csv and regenerate it if so.
+
+## Usage of `sifts2mmcif`:
+
+```
+pdbe_sifts sifts2mmcif [-h] [--entry ENTRY] -i INPUT_CIF -o OUTPUT_DIR
+                       (-s SIFTS_CSV_DIR | -d DB_FILE) [-T] [-p PREV_RUN_DIR]
+```
+Inject SIFTS mappings into a mmCIF file.
+
+Required arguments of `sifts2mmcif`:
+
+- `-i INPUT_CIF`, `--input-cif INPUT_CIF`: Input mmCIF file (.cif / .cif.gz).
+- `-o OUTPUT_DIR`, `--output-dir OUTPUT_DIR`: Output directory where SIFTS mmCIF files will be written.
+
+Optional arguments of `sifts2mmcif`:
+
+- `--entry ENTRY`: PDB entry ID. If omitted, derived from _entry.id in the CIF.
+- `-s SIFTS_CSV_DIR`, `--sifts-csv-dir SIFTS_CSV_DIR`: Flat directory with {entry}_seg.csv.gz / _res.csv.gz.
+- `-d DB_FILE`, `--db-file DB_FILE`: DuckDB file path.
+- `-T`, `--no-track-changes`: Disable comparison with previous run to track mapping changes.
+- `-p PREV_RUN_DIR`, `--prev-run-dir PREV_RUN_DIR`: Compare sifts_only.mmcif from this directory for delta tracking.
+
+## Usage of `seq2seq`:
+
+```
+pdbe_sifts seq2seq [-h] -i INPUT_CIF [-e ENTITY_ID] [-c CHAIN_ID] [--sample-fasta SAMPLE_FASTA]
+```
+Align canonical deposited sequence vs coordinate sequence.
+
+Required arguments of `seq2seq`:
+
+- `-i INPUT_CIF`, `--input-cif INPUT_CIF`: mmCIF file path.
+
+Optional arguments of `seq2seq`:
+
+- `-e ENTITY_ID`, `--entity-id ENTITY_ID`: Entity ID (e.g. 1). Omit to process all polypeptide entities.
+- `-c CHAIN_ID`, `--chain-id CHAIN_ID`: Author chain ID (e.g. A). Omit to process all chains.
+- `--sample-fasta SAMPLE_FASTA`: FASTA file providing canonical sequences per entity instead of reading from the mmCIF file. Header format: >{entity_id}|{chain_id1},{chain_id2}
+<!-- argparse_to_md_end -->

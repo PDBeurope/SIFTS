@@ -16,9 +16,10 @@ from pathlib import Path
 import duckdb
 import pandas as pd
 
+from pdbe_sifts import config
 from pdbe_sifts.base.log import logger
-from pdbe_sifts.base.paths import get_conf_unp_pdb_xrefs_path
 from pdbe_sifts.base.utils import safe_join
+from pdbe_sifts.config import get_conf_unp_pdb_xrefs_path
 from pdbe_sifts.sequence_match.scoring_function_helper import get_tax_weight
 from pdbe_sifts.unp.unp import fetch_accessions
 
@@ -233,8 +234,9 @@ class SequenceMatchParser:
                 metadata (columns: ``accession``, ``provenance``,
                 ``annotation_score``).  Missing accessions are fetched from the
                 UniProt API at runtime.  Note: ``pdb_cross_references`` is now
-                populated from the local DuckDB index built by ``pdbe_sifts init``
-                (``user.unp_pdb_xrefs`` in config.yaml).
+                populated from the local DuckDB index built by
+                ``pdbe_sifts download_prereqs`` (see
+                :func:`~pdbe_sifts.config.get_conf_unp_pdb_xrefs_path`).
             max_workers: Number of worker processes for parallel taxonomy
                 scoring.  Defaults to :func:`os.cpu_count`.
             identity_cutoff: Minimum sequence identity (0–1) required to retain
@@ -432,9 +434,11 @@ class SequenceMatchParser:
     def fill_pdb_cross_references(self) -> None:
         """Fill hits.pdb_cross_references from the local DuckDB index.
 
-        The index (uniprot_pdb.duckdb) is built once by ``pdbe_sifts init`` from
-        the EBI SIFTS uniprot_pdb.tsv.gz flatfile and its path is stored in
-        ``user.unp_pdb_xrefs`` in config.yaml.  No-op if not configured.
+        The index (uniprot_pdb.duckdb) is built once by
+        ``pdbe_sifts download_prereqs`` from the EBI SIFTS uniprot_pdb.tsv.gz
+        flatfile, at the path given by
+        :func:`~pdbe_sifts.config.get_conf_unp_pdb_xrefs_path`.  No-op if the
+        index does not exist.
         """
         db_path = get_conf_unp_pdb_xrefs_path()
         if db_path is None or not db_path.exists():
@@ -520,6 +524,8 @@ class SequenceMatchParser:
         with ProcessPoolExecutor(
             max_workers=self.max_workers,
             mp_context=multiprocessing.get_context("spawn"),
+            initializer=config.configure,
+            initargs=(config.get_settings(),),
         ) as pool:
             # Submit all tasks
             futures = {

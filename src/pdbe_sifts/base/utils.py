@@ -1,22 +1,28 @@
 #!/usr/bin/env python3
 
 import argparse
+import hashlib
 import os
 import re
+import time
 from datetime import date, datetime
 from pathlib import Path
+from uuid import uuid4
 from xml.etree import ElementTree
 
 import funcy
 import requests
 from dateutil.relativedelta import WE, relativedelta
+from requests.adapters import HTTPAdapter
+from tqdm import tqdm
+from urllib3.util.retry import Retry
 
 from pdbe_sifts.base.exceptions import AccessionNotFound, ObsoleteUniProtError
 from pdbe_sifts.base.log import logger
-from pdbe_sifts.base.paths import (
+from pdbe_sifts.config import (
     UNIPROT_PDB_TSV_URL,
 )
-from pdbe_sifts.base.paths import (
+from pdbe_sifts.config import (
     uniprot_cache_dir as get_uniprot_cache_dir,
 )
 
@@ -24,6 +30,8 @@ UNIPROT_REGEX = (
     r"[OPQ][0-9][A-Z0-9]{3}[0-9]|[A-NR-Z][0-9]([A-Z][A-Z0-9]{2}[0-9]){1,2}"
 )
 UNIPROT_API_BASE_URL = "https://rest.uniprot.org/uniprotkb"
+
+_DOWNLOAD_ATTEMPTS = 5
 
 _ENTRY_ID_RE = re.compile(r"\A[a-zA-Z0-9][a-zA-Z0-9_-]{0,63}\Z")
 
@@ -100,7 +108,7 @@ def validate_uniprot_accession(accession: str) -> str:
     (``A0A000B1C2``) formats, plus an optional isoform suffix (``-N``).
     This allowlist prevents CWE-502 / path-traversal attacks that arise
     when the accession is used to construct the on-disk pickle/JSON cache
-    path via :func:`~pdbe_sifts.base.paths.uniprot_cache_dir`.
+    path via :func:`~pdbe_sifts.config.uniprot_cache_dir`.
 
     Args:
         accession: The raw accession string to validate.
@@ -278,7 +286,7 @@ def get_cpu_count() -> int:
     """Return the number of parallel threads to use for internal alignment jobs.
 
     Environment variables (checked in order):
-        SIFTS_N_PROC — override the CPU count (set by segments_batch per worker).
+        SIFTS_N_PROC — override the CPU count.
         Falls back to get_allocated_cpus().
     """
     if "SIFTS_N_PROC" in os.environ:
@@ -387,16 +395,99 @@ def build_uniprot_pdb_duckdb(
     return db_path
 
 
-def download_file_from_url(url: str, output_file: str) -> None:
-    """Downloads a file from a URL.
+def _content_length(response: requests.Response) -> int | None:
+    """Return the size of *response*'s body as it is written, if known.
+
+    With a ``Content-Encoding``, the body is decoded while it is read, so
+    ``Content-Length`` (the encoded size) doesn't match the bytes written.
+    """
+    length = response.headers.get("Content-Length")
+    if length is None or response.headers.get("Content-Encoding"):
+        return None
+    return int(length)
+
+
+def download_file_from_url(
+    url: str, output_file: str, md5: str | None = None, progress: bool = False
+) -> None:
+    """
+    Downloads a file from a URL. Retries up to 5 times with exponential
+    backoff on network errors and on HTTP 408, 429, 500, 502, 503 and 504
+    (honouring Retry-After).
+
+    If the connection drops during the download, it restarts the download.
+
+    The data is written to a hidden temporary file in the same directory
+    and atomically moved to ``output_file`` only once the download has
+    completed, so ``output_file`` is never left partially written.
 
     Args:
         url (str): URL to download from.
         output_file (str): Path to output file.
+        md5 (str | None): Expected MD5 checksum of the file, as a hex string.
+            When given, the checksum is computed during the download and a
+            mismatch raises ``ValueError`` without writing ``output_file``.
+        progress (bool): Show a progress bar on stderr while downloading.
     """
     logger.info(f"Downloading {url} to {output_file}")
-    with requests.get(url, stream=True) as r:
-        r.raise_for_status()
-        with open(output_file, "wb") as f:
-            for chunk in r.iter_content(chunk_size=8192):
-                f.write(chunk)
+
+    output_path = Path(output_file)
+    tmp_path = output_path.with_name(f".{output_path.name}.{uuid4().hex}.part")
+
+    adapter = HTTPAdapter(
+        max_retries=Retry(
+            total=5,
+            backoff_factor=1,
+            status_forcelist=[408, 429, 500, 502, 503, 504],
+        )
+    )
+    try:
+        with (
+            requests.Session() as s,
+            open(tmp_path, "xb") as f,
+            tqdm(
+                desc=url.rsplit("/", 1)[-1],
+                unit="B",
+                unit_scale=True,
+                unit_divisor=1024,
+                disable=not progress,
+            ) as bar,
+        ):
+            s.mount("https://", adapter)
+            s.mount("http://", adapter)
+            for attempt in range(1, _DOWNLOAD_ATTEMPTS + 1):
+                with s.get(url, stream=True, timeout=(10, 60)) as r:
+                    r.raise_for_status()
+                    f.seek(0)
+                    f.truncate()
+                    hasher = hashlib.md5(usedforsecurity=False)
+                    bar.reset(total=_content_length(r))
+                    try:
+                        for chunk in r.iter_content(chunk_size=1024 * 1024):
+                            f.write(chunk)
+                            hasher.update(chunk)
+                            bar.update(len(chunk))
+                        break
+                    except (
+                        requests.exceptions.ChunkedEncodingError,
+                        requests.exceptions.ConnectionError,
+                    ) as e:
+                        if attempt == _DOWNLOAD_ATTEMPTS:
+                            raise
+                        delay = 2 ** (attempt - 1)
+                        logger.warning(
+                            f"Download of {url} interrupted after {f.tell()} "
+                            f"bytes ({e}); restarting in {delay}s"
+                        )
+                time.sleep(delay)
+        if md5 is not None:
+            expected, actual = md5.lower(), hasher.hexdigest()
+            if actual != expected:
+                raise ValueError(
+                    f"MD5 checksum mismatch for {url}: expected {expected}, "
+                    f"got {actual}"
+                )
+        os.replace(tmp_path, output_path)
+    except BaseException:
+        tmp_path.unlink(missing_ok=True)
+        raise
