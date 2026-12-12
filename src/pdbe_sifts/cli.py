@@ -1,4 +1,5 @@
 import argparse
+import sys
 from dataclasses import replace
 from importlib.metadata import PackageNotFoundError
 from importlib.metadata import version as metadata_version
@@ -667,7 +668,9 @@ def main():
         try:
             import coloredlogs
 
-            coloredlogs.install(level=args.log_level, logger=logger)
+            coloredlogs.install(
+                level=args.log_level, logger=logger, stream=sys.stderr
+            )
         except ImportError:
             pass
 
