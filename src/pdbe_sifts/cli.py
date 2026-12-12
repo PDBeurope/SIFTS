@@ -1,4 +1,5 @@
 import argparse
+import logging
 import sys
 from dataclasses import replace
 from importlib.metadata import PackageNotFoundError
@@ -16,6 +17,14 @@ def _mapping_fasta_path(value: str) -> Path:
         raise argparse.ArgumentTypeError(
             f"mapping FASTA file does not exist: {value}"
         )
+    return path
+
+
+def _existing_dir(value: str) -> Path:
+    """Return an existing directory path for argparse."""
+    path = Path(value)
+    if not path.is_dir():
+        raise argparse.ArgumentTypeError(f"directory does not exist: {value}")
     return path
 
 
@@ -548,6 +557,7 @@ def build_parser() -> argparse.ArgumentParser:
     _required_group(db_load_parser).add_argument(
         "-i",
         "--input-dir",
+        type=_existing_dir,
         required=True,
         help=(
             "Directory containing the {entry}_seg.csv.gz and "
@@ -674,6 +684,26 @@ def main():
         except ImportError:
             pass
 
+    try:
+        _run_command(args, parser)
+    except KeyboardInterrupt:
+        logger.error("Interrupted")
+        sys.exit(130)
+    except Exception as exc:
+        # File, network and input errors carry a readable message. For any
+        # other error, the type name makes the message meaningful.
+        expected = isinstance(exc, (OSError, ValueError)) and str(exc)
+        logger.error("%s", exc if expected else f"{type(exc).__name__}: {exc}")
+        logger.debug("Traceback:", exc_info=True)
+        if logger.getEffectiveLevel() > logging.DEBUG:
+            logger.error("Run with --log-level DEBUG for the full traceback.")
+        sys.exit(1)
+
+
+def _run_command(
+    args: argparse.Namespace, parser: argparse.ArgumentParser
+) -> None:
+    """Run the command selected on the command line."""
     cfg = _configure_from_args(args)
     cfg.data_dir.mkdir(parents=True, exist_ok=True)
 
@@ -689,22 +719,17 @@ def main():
             logger.info("Downloading SIFTS uniprot_pdb.tsv.gz...")
             db_path = config.get_conf_unp_pdb_xrefs_path()
 
-            try:
-                from pdbe_sifts.base.utils import (
-                    build_uniprot_pdb_duckdb,
-                    download_uniprot_pdb_tsv,
-                )
+            from pdbe_sifts.base.utils import (
+                build_uniprot_pdb_duckdb,
+                download_uniprot_pdb_tsv,
+            )
 
-                tsv_path = downloads_dir / "uniprot_pdb.tsv.gz"
-                download_uniprot_pdb_tsv(tsv_path, force=args.force)
-                logger.info("Building pdb_xref DuckDB index...")
-                build_uniprot_pdb_duckdb(tsv_path, db_path, force=args.force)
+            tsv_path = downloads_dir / "uniprot_pdb.tsv.gz"
+            download_uniprot_pdb_tsv(tsv_path, force=args.force)
+            logger.info("Building pdb_xref DuckDB index...")
+            build_uniprot_pdb_duckdb(tsv_path, db_path, force=args.force)
 
-                logger.info(f"SIFTS Uniprot DuckDB index written to {db_path}.")
-
-            except Exception as e:
-                logger.warning("Failed to build pdb_xref index: %s", e)
-                raise
+            logger.info(f"SIFTS Uniprot DuckDB index written to {db_path}.")
 
         if args.ncbi_tax_db or download_all:
             logger.info(
@@ -735,38 +760,29 @@ def main():
                 )
                 logger.info(f"NCBI taxonomy database written to {db_path}.")
 
-            try:
-                download_ncbi_taxdump()
-            except Exception as e:
-                logger.warning(f"NCBI taxonomy initialization failed: {e}")
-                raise
+            download_ncbi_taxdump()
 
         if args.ccd or download_all:
             logger.info("Generating CCD three-to-one letter mapping …")
-            try:
-                from pdbe_sifts.mmcif.generate_ccd_mapping import (
-                    DEFAULT_CCD_URL,
-                    generate_mapping_to_cache,
-                )
+            from pdbe_sifts.mmcif.generate_ccd_mapping import (
+                DEFAULT_CCD_URL,
+                generate_mapping_to_cache,
+            )
 
-                if three_to_one_letter_mapping_file.exists() and not args.force:
-                    logger.info(
-                        "CCD mapping already present at %s — skipping download",
-                        three_to_one_letter_mapping_file,
-                    )
-                    return
-
-                generate_mapping_to_cache(
-                    DEFAULT_CCD_URL, three_to_one_letter_mapping_file
-                )
-
+            if three_to_one_letter_mapping_file.exists() and not args.force:
                 logger.info(
-                    f"CCD mapping written to {three_to_one_letter_mapping_file}"
+                    "CCD mapping already present at %s — skipping download",
+                    three_to_one_letter_mapping_file,
                 )
+                return
 
-            except Exception as e:
-                logger.warning("Failed to generate CCD mapping: %s", e)
-                raise
+            generate_mapping_to_cache(
+                DEFAULT_CCD_URL, three_to_one_letter_mapping_file
+            )
+
+            logger.info(
+                f"CCD mapping written to {three_to_one_letter_mapping_file}"
+            )
 
     elif args.command == "prepare_build_db":
         from pdbe_sifts.prepare_build_db import prepare_build_db
@@ -865,10 +881,7 @@ def main():
             connectivity_mode=args.connectivity,
             tax_tsv=args.tax_tsv,
         ) as sifts_align:
-            try:
-                sifts_align.process_entry(entry_id)
-            except (OSError, ValueError) as exc:
-                args.command_parser.error(str(exc))
+            sifts_align.process_entry(entry_id)
 
     elif args.command == "db_load":
         import duckdb as _duckdb

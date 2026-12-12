@@ -93,6 +93,52 @@ def test_segments_cli_passes_mapping_fasta(tmp_path, monkeypatch):
     align.__exit__.assert_called_once()
 
 
+def test_segments_cli_reports_processing_error_without_usage(
+    tmp_path, monkeypatch, capsys, caplog
+):
+    cif_path = tmp_path / "entry.cif"
+    cif_path.write_text("data_1cbs\n_entry.id 1cbs\n", encoding="utf-8")
+    fasta_path = tmp_path / "mapping.fasta"
+    fasta_path.write_text(">1cbs|A|MYREF\nACDE\n", encoding="utf-8")
+    align = MagicMock()
+    align.__enter__.return_value = align
+    # Don't swallow the SystemExit raised inside the with block
+    align.__exit__.return_value = False
+    align.process_entry.side_effect = ValueError("chain A has no residues")
+    monkeypatch.setattr(
+        "pdbe_sifts.sifts_segments_generation.SiftsAlign",
+        MagicMock(return_value=align),
+    )
+    monkeypatch.setattr(
+        sys,
+        "argv",
+        [
+            "pdbe_sifts",
+            "--base-dir",
+            str(tmp_path),
+            "segments",
+            "-i",
+            str(cif_path),
+            "-o",
+            str(tmp_path / "segments"),
+            "--entry",
+            "1cbs",
+            "-m",
+            str(fasta_path),
+        ],
+    )
+
+    with pytest.raises(SystemExit) as exc_info:
+        cli.main()
+
+    assert exc_info.value.code == 1
+    assert "chain A has no residues" in [
+        r.getMessage() for r in caplog.records if r.levelname == "ERROR"
+    ]
+    captured = capsys.readouterr()
+    assert "usage:" not in captured.out + captured.err
+
+
 def test_create_tax_file_cli_writes_mapping_and_reports_path(
     tmp_path, monkeypatch, caplog
 ):
@@ -364,3 +410,120 @@ def test_download_prereqs_builds_missing_taxa_db(
 
     assert update_local_taxdump.called is downloaded
     assert ncbi_taxa.called is built
+
+
+# ── Errors are reported without a traceback ───────────────────────────────────
+
+
+@pytest.fixture
+def run_failing(tmp_path, monkeypatch):
+    """Run ``create_tax_file`` on a FASTA without taxonomy IDs; return the exit code."""
+    import logging
+
+    root = logging.getLogger()
+    level, handlers = root.level, list(root.handlers)
+    fasta = tmp_path / "custom.fasta"
+    fasta.write_text(">custom_identifier\nMPEPTIDE\n", encoding="utf-8")
+
+    def run(*global_flags):
+        monkeypatch.setattr(
+            sys,
+            "argv",
+            [
+                "pdbe_sifts",
+                *global_flags,
+                "--base-dir",
+                str(tmp_path),
+                "create_tax_file",
+                "--input-fasta",
+                str(fasta),
+                "--output-tax-mapping",
+                str(tmp_path / "t.tsv"),
+            ],
+        )
+        with pytest.raises(SystemExit) as exc_info:
+            cli.main()
+        return exc_info.value.code
+
+    yield run
+    # --log-level changes the root logger for the whole process
+    root.setLevel(level)
+    root.handlers[:] = handlers
+
+
+def error_messages(caplog):
+    return [r.getMessage() for r in caplog.records if r.levelname == "ERROR"]
+
+
+def test_command_error_is_one_line_with_debug_hint(run_failing, capfd, caplog):
+    assert run_failing() == 1
+
+    assert error_messages(caplog) == [
+        "No UniProtKB taxonomy IDs were parsed from FASTA headers. Expected "
+        "headers like '>sp|P12345|... OX=9606 ...' or '>tr|A0A000|... OX=9606 ...'.",
+        "Run with --log-level DEBUG for the full traceback.",
+    ]
+    assert "Traceback" not in capfd.readouterr().err
+
+
+def test_unexpected_error_names_its_type(run_failing, monkeypatch, caplog):
+    def broken(*args, **kwargs):
+        raise KeyError("tax_id")
+
+    monkeypatch.setattr(
+        "pdbe_sifts.prepare_build_db.write_uniprot_tax_mapping", broken
+    )
+
+    assert run_failing() == 1
+    assert error_messages(caplog)[0] == "KeyError: 'tax_id'"
+
+
+def test_debug_log_level_shows_the_traceback(run_failing, caplog):
+    assert run_failing("--log-level", "DEBUG") == 1
+
+    [traceback] = [
+        r for r in caplog.records if r.levelname == "DEBUG" and r.exc_info
+    ]
+    assert traceback.exc_info[0] is ValueError
+    assert "Run with --log-level DEBUG" not in " ".join(error_messages(caplog))
+
+
+def test_interrupt_exits_quietly(run_failing, monkeypatch, caplog):
+    def interrupted(*args, **kwargs):
+        raise KeyboardInterrupt
+
+    monkeypatch.setattr(
+        "pdbe_sifts.prepare_build_db.write_uniprot_tax_mapping", interrupted
+    )
+
+    assert run_failing() == 130
+    assert error_messages(caplog) == ["Interrupted"]
+
+
+def test_db_load_rejects_missing_input_dir_before_opening_db(
+    tmp_path, monkeypatch, capsys
+):
+    missing = tmp_path / "segments"
+    db_file = tmp_path / "hits.duckdb"
+    monkeypatch.setattr(
+        sys,
+        "argv",
+        [
+            "pdbe_sifts",
+            "--base-dir",
+            str(tmp_path),
+            "db_load",
+            "-i",
+            str(missing),
+            "-d",
+            str(db_file),
+        ],
+    )
+
+    with pytest.raises(SystemExit) as exc_info:
+        cli.main()
+
+    assert exc_info.value.code == 2
+    assert f"directory does not exist: {missing}" in capsys.readouterr().err
+    # Rejected while parsing the arguments, so no empty database is created
+    assert not db_file.exists()

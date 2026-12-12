@@ -360,6 +360,45 @@ def test_existing_download_of_other_dataset_is_refused(tmp_path, remote):
     )
 
 
+def test_cli_reports_refused_rerun_without_traceback(
+    tmp_path, remote, monkeypatch, capsys, caplog
+):
+    import sys
+
+    from pdbe_sifts import cli
+
+    out = tmp_path / "db.fasta.gz"
+    tax = tmp_path / "t.tsv"
+    prepare_build_db(output_fasta=out, output_tax_mapping=tax)
+    monkeypatch.setattr(
+        sys,
+        "argv",
+        [
+            "pdbe_sifts",
+            "--base-dir",
+            str(tmp_path),
+            "prepare_build_db",
+            "--dataset",
+            "all",
+            "--output-fasta",
+            str(out),
+            "--output-tax-mapping",
+            str(tax),
+        ],
+    )
+
+    with pytest.raises(SystemExit) as exc_info:
+        cli.main()
+
+    assert exc_info.value.code == 1
+    errors = [r.getMessage() for r in caplog.records if r.levelname == "ERROR"]
+    assert any("holds the UniProtKB swissprot dataset" in e for e in errors)
+    # Just the error: no traceback, and no usage text as for a bad argument
+    captured = capsys.readouterr()
+    assert "Traceback" not in captured.err
+    assert "usage:" not in captured.out + captured.err
+
+
 # ── Replacing an existing FASTA ───────────────────────────────────────────────
 
 

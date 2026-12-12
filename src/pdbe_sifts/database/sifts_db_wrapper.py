@@ -178,7 +178,12 @@ class SiftsDB:
             input_dir: Directory containing the ``*_seg.csv.gz`` and
                 ``*_res.csv.gz`` files written by the segment generation
                 pipeline.
+
+        Raises:
+            FileNotFoundError: If *input_dir* is not an existing directory.
         """
+        if not Path(input_dir).is_dir():
+            raise FileNotFoundError(f"Input directory not found: {input_dir}")
         base = str(Path(input_dir))
         self._bulk_load_table(
             "sifts_xref_segment", f"{base}/*_seg.csv.gz", "%_nf90_seg.csv.gz"
