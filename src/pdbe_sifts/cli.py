@@ -329,7 +329,11 @@ def build_parser() -> argparse.ArgumentParser:
     prepare_build_db_parser.add_argument(
         "--progress",
         action="store_true",
-        help="Show a progress bar on stderr while downloading --dataset.",
+        help=(
+            "Show progress bars on stderr: for each --dataset download, and "
+            "for reading the FASTA file to write the taxonomy mapping, with "
+            "either --dataset or --input-fasta."
+        ),
     )
 
     ######### CREATE TAXONOMY MAPPING FILE
@@ -350,6 +354,11 @@ def build_parser() -> argparse.ArgumentParser:
         type=Path,
         required=True,
         help="Destination ACCESSION-to-taxid TSV path.",
+    )
+    create_tax_file_parser.add_argument(
+        "--progress",
+        action="store_true",
+        help="Show a progress bar on stderr while reading the FASTA file.",
     )
 
     ######### BUILD DATABASE
@@ -815,6 +824,7 @@ def _run_command(
         tax_mapping_path = write_uniprot_tax_mapping(
             fasta_path=args.input_fasta,
             output_tax_mapping=args.output_tax_mapping,
+            progress=args.progress,
         )
         logger.info(f"Taxonomy mapping written to: {tax_mapping_path}")
 

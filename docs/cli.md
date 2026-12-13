@@ -59,12 +59,13 @@ Optional arguments of `prepare_build_db`:
 - `--dataset {swissprot,trembl,all}`: UniProtKB dataset to download from the current release: swissprot (reviewed, ~90 MB), trembl (unreviewed, ~40 GB) or all (both). Each file is checked against the MD5 checksum in RELEASE.metalink. The release version is recorded in <output-fasta>.release.json, and the metalink is kept as <output-fasta>.RELEASE.metalink. Default: swissprot. Cannot be combined with --input-fasta.
 - `--mirror {ebi,uniprot,expasy}`: UniProt mirror to download --dataset from: ebi (UK, ftp.ebi.ac.uk), uniprot (US, ftp.uniprot.org) or expasy (Switzerland, ftp.expasy.org). The release version and MD5 checksums are read from the same mirror. Default: ebi. Cannot be combined with --input-fasta.
 - `--force`: Overwrite an existing output FASTA. Without it, an existing download is kept, and must be of the same --dataset.
-- `--progress`: Show a progress bar on stderr while downloading --dataset.
+- `--progress`: Show progress bars on stderr: for each --dataset download, and for reading the FASTA file to write the taxonomy mapping, with either --dataset or --input-fasta.
 
 ## Usage of `create_tax_file`:
 
 ```
 pdbe_sifts create_tax_file [-h] --input-fasta INPUT_FASTA --output-tax-mapping OUTPUT_TAX_MAPPING
+                           [--progress]
 ```
 Create an ACCESSION-to-taxid TSV from UniProtKB FASTA headers.
 
@@ -72,6 +73,10 @@ Required arguments of `create_tax_file`:
 
 - `--input-fasta INPUT_FASTA`: Input UniProtKB FASTA file (.fasta or .fasta.gz).
 - `--output-tax-mapping OUTPUT_TAX_MAPPING`: Destination ACCESSION-to-taxid TSV path.
+
+Optional arguments of `create_tax_file`:
+
+- `--progress`: Show a progress bar on stderr while reading the FASTA file.
 
 ## Usage of `build_db`:
 

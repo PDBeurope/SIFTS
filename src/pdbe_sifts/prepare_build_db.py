@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import gzip
+import io
 import json
 import os
 import posixpath
@@ -8,10 +9,12 @@ import re
 import shutil
 from dataclasses import asdict, dataclass
 from pathlib import Path
-from typing import TextIO
+from typing import BinaryIO, TextIO
 from urllib.parse import urlsplit, urlunsplit
 from uuid import uuid4
 from xml.etree import ElementTree
+
+from tqdm import tqdm
 
 from pdbe_sifts.base.log import logger
 from pdbe_sifts.base.utils import download_file_from_url
@@ -91,8 +94,8 @@ def prepare_build_db(
     The taxonomy mapping is parsed from UniProtKB FASTA headers with the
     shape ``>sp|ACCESSION|... OX=TAXID`` or ``>tr|ACCESSION|... OX=TAXID``.
 
-    With *progress*, each downloaded FASTA file shows a progress bar on
-    stderr.
+    With *progress*, progress bars on stderr show each FASTA download and
+    the reading of the FASTA file for the taxonomy mapping.
 
     Raises:
         ValueError: If *input_fasta* is given with *dataset* or *mirror*, or
@@ -118,7 +121,7 @@ def prepare_build_db(
             progress=progress,
         )
     tax_mapping_path = Path(output_tax_mapping)
-    write_uniprot_tax_mapping(fasta_path, tax_mapping_path)
+    write_uniprot_tax_mapping(fasta_path, tax_mapping_path, progress=progress)
     return fasta_path, tax_mapping_path
 
 
@@ -491,34 +494,55 @@ def _write_atomically(path: Path, text: str) -> None:
 def write_uniprot_tax_mapping(
     fasta_path: str | Path,
     output_tax_mapping: str | Path,
+    progress: bool = False,
 ) -> Path:
     """Write ``ACCESSION<TAB>TAXID`` rows parsed from a UniProtKB FASTA.
 
     Rows are written as the headers are read, so memory use does not grow
     with the size of the FASTA. The output is written to a temporary file and
-    moved into place once complete.
+    moved into place once complete. With *progress*, a progress bar on stderr
+    shows how much of the FASTA file has been read.
     """
     fasta = Path(fasta_path)
     output_path = Path(output_tax_mapping)
     output_path.parent.mkdir(parents=True, exist_ok=True)
     tmp_path = _staging_path(output_path)
 
+    logger.info(
+        "Writing the taxonomy mapping from the headers of %s to %s",
+        fasta,
+        output_path,
+    )
+
     written = 0
     skipped = 0
     try:
         with (
-            _open_text(fasta) as handle,
+            fasta.open("rb") as raw,
+            _decode(raw, gzipped=fasta.name.endswith(".gz")) as handle,
             tmp_path.open("x", encoding="utf-8") as out_handle,
+            tqdm(
+                desc=f"Reading {fasta.name}",
+                total=fasta.stat().st_size,
+                unit="B",
+                unit_scale=True,
+                unit_divisor=1024,
+                disable=not progress,
+            ) as bar,
         ):
             for line in handle:
                 if not line.startswith(">"):
                     continue
+                if progress:
+                    # How far into the file on disk: compressed bytes for .gz
+                    bar.update(raw.tell() - bar.n)
                 parsed = parse_uniprot_tax_header(line[1:].strip())
                 if parsed is None:
                     skipped += 1
                     continue
                 out_handle.write(f"{parsed[0]}\t{parsed[1]}\n")
                 written += 1
+            bar.update(raw.tell() - bar.n)
 
         if not written:
             raise ValueError(
@@ -545,6 +569,13 @@ def parse_uniprot_tax_header(header: str) -> tuple[str, str] | None:
     if match is None:
         return None
     return match.group("accession"), match.group("tax_id")
+
+
+def _decode(raw: BinaryIO, gzipped: bool) -> TextIO:
+    """Read *raw* as UTF-8 text, decompressing it if *gzipped*."""
+    if gzipped:
+        return gzip.open(raw, "rt", encoding="utf-8")
+    return io.TextIOWrapper(raw, encoding="utf-8")
 
 
 def _open_text(path: Path) -> TextIO:

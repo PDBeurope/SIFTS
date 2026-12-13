@@ -34,8 +34,8 @@ mapping file. `prepare_build_db` creates both:
 
 ```bash
 pdbe_sifts prepare_build_db \
-  --output-fasta /my/path/to/myfile.fasta.gz \
-  --output-tax-mapping /my/path/to/taxonomy_mapping.tsv
+  --output-fasta output/dataset.fasta.gz \
+  --output-tax-mapping output/taxonomy_mapping.tsv
 ```
 
 The FASTA file comes from one of two sources, so `--dataset` and
@@ -74,6 +74,29 @@ The release version, the checksums and the files all come from the chosen
 mirror. On a release day, a mirror can lag behind the others, and this avoids
 checking its files against another mirror's checksums.
 
+Pass `--progress` to show progress bars, with `--dataset` or with
+`--input-fasta`:
+
+- **Downloads**, with `--dataset`: a bar for each file, with its size, the
+  download speed and the time left. It restarts from zero if the download
+  starts over (see below).
+
+    ```
+    uniprot_sprot.fasta.gz: 100%|██████████| 89.5M/89.5M [01:41<00:00, 924kB/s]
+    ```
+
+- **The taxonomy mapping**, in both modes: a bar while the command reads the
+  FASTA file to write the mapping, which takes a while for TrEMBL. It counts
+  the file on disk, so for a `.gz` file it counts compressed bytes.
+
+The bars are written to stderr, like the log messages. They're off by
+default, so that logs from scripts and batch jobs aren't filled with progress
+updates.
+
+Downloads are retried, with or without `--progress`. If the connection drops,
+the download starts over from the beginning, up to 5 attempts in all, with a
+longer wait before each one.
+
 An existing output FASTA file is kept unless you pass `--force`. If it was
 downloaded for a different `--dataset`, the command stops with an error,
 so a Swiss-Prot file can't be mistaken for all of UniProtKB. When it keeps
@@ -85,19 +108,21 @@ the file and warns that it couldn't check.
 To search all of UniProtKB, run:
 
 ```bash
-pdbe_sifts prepare_build_db --dataset all \
-  --output-fasta /my/path/to/uniprot.fasta.gz \
-  --output-tax-mapping /my/path/to/uniprot2taxid.tsv
-pdbe_sifts build_db -i /my/path/to/uniprot.fasta.gz \
-  -t /my/path/to/uniprot2taxid.tsv --threads 32
+pdbe_sifts prepare_build_db --dataset all --progress \
+  --output-fasta output/uniprot.fasta.gz \
+  --output-tax-mapping output/uniprot2taxid.tsv
+pdbe_sifts build_db -i output/uniprot.fasta.gz \
+  -t output/uniprot2taxid.tsv --threads 32
 ```
 
 With `trembl` or `all`, plan for much more of everything than Swiss-Prot
 needs. The download needs about twice its size in free disk space while it
 runs, or more if `--output-fasta` doesn't end in `.gz` (the file is then
-decompressed). Pass `--progress` to see how far the download has got.
-`build_db` takes hours and needs hundreds of GB of disk for the
-MMseqs2 index. `sequence_match` finds more hits per entity, so it makes more
+decompressed). `build_db` takes hours and needs hundreds of GB of disk for the
+MMseqs2 index. It also needs about 50 GB of memory while it adds the taxonomy
+mapping: MMseqs2's `createtaxdb` loads the whole mapping, one entry per
+accession, into memory. Run it on a machine with at least 64 GB of RAM.
+`sequence_match` finds more hits per entity, so it makes more
 UniProt API requests (see [UniProt metadata](#uniprot-metadata)). TrEMBL
 hits score lower than Swiss-Prot hits with the same annotation score, so
 Swiss-Prot accessions still rank first when both match.
@@ -110,6 +135,8 @@ pdbe_sifts create_tax_file \
   --input-fasta /my/path/to/myfile.fasta.gz \
   --output-tax-mapping /my/path/to/taxonomy_mapping.tsv
 ```
+
+It also accepts `--progress`, to show how much of the FASTA file it has read.
 
 Both commands accept plain and gzip-compressed FASTA files. The headers must
 follow the UniProtKB `sp|...` or `tr|...` format and contain `OX=<taxid>`. The
