@@ -78,7 +78,8 @@ The [quickstart notebook](https://github.com/PDBeurope/SIFTS/blob/master/noteboo
 walks through the whole pipeline on one PDB entry, with the CLI command and
 the Python code for each step: downloading the prerequisites, building the
 reference database, sequence match, segment generation, loading the segments
-into DuckDB and annotating the mmCIF file.
+into DuckDB and annotating the mmCIF file. To run it yourself, download
+`notebooks/quickstart.ipynb` from the repository.
 
 [Advanced usage](https://github.com/PDBeurope/SIFTS/blob/master/docs/advanced.md)
 covers what the notebook leaves out: partial prerequisite downloads, your own
@@ -224,7 +225,7 @@ Preview the docs:
 mkdocs serve
 ```
 
-Build the Docker image from your checkout. The [Dockerfile](Dockerfile)
+Build the Docker image from your checkout. The [Dockerfile](https://github.com/PDBeurope/SIFTS/blob/master/Dockerfile)
 installs the runtime environment from `conda-lock.yml`:
 
 ```bash

@@ -24,7 +24,9 @@ theme:
 plugins:
   - search
   - autorefs
-  - mkdocs-jupyter
+  - mkdocs-jupyter:
+      # Pick up notebooks only to avoid warnings
+      ignore: ["*.md"]
   - mkdocstrings:
       default_handler: python
       # Show links to the source on GitHub
@@ -47,6 +49,9 @@ plugins:
             merge_init_into_class: true
             heading_level: 2
 
+hooks:
+  - docs/hooks.py
+
 # Files outside docs/ that pages are built from, so `mkdocs serve` reloads
 # when they change.
 watch:
@@ -56,6 +61,7 @@ watch:
 
 exclude_docs: |
   templates/
+  hooks.py
 
 nav:
   - Home: index.md
