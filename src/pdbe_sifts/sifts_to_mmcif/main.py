@@ -18,6 +18,7 @@ from pdbe_sifts.base.log import logger
 from pdbe_sifts.base.utils import safe_join, validate_entry_id
 from pdbe_sifts.sifts_to_mmcif import comm_utils
 from pdbe_sifts.sifts_to_mmcif.def_mmcif_cat import (
+    ATOM_SITE_XREF_ITEMS,
     NEW_MMCIF_CAT,
     PRIMARY_KEYS,
     SIFTS_ATOMSITE_ITEM,
@@ -132,27 +133,28 @@ class ExportSIFTSTommCIF:
             )
 
     def _check_clean_mmcif(self, outfile):
-        """Check that the output clean mmcif file has no null values in primary keys."""
+        """Check the SIFTS data in the output mmCIF file.
+
+        Primary keys must have no null values (``?`` or ``.``). Each atom must
+        have either all of :data:`ATOM_SITE_XREF_ITEMS` or none of them: atoms
+        that don't map to UniProt, such as waters and ligands, have none.
+        """
         block = cif.read(str(outfile)).sole_block()
-        category_list = [f"_{item}" for item in SIFTS_NEW_CAT]
-        required_fields = PRIMARY_KEYS
-        required_fields.setdefault("_atom_site", []).append(
-            [
-                "pdbx_sifts_xref_db_name",
-                "pdbx_sifts_xref_db_acc",
-                "pdbx_sifts_xref_db_num",
-                "pdbx_sifts_xref_db_res",
-            ]
-        )
-        for cat in category_list:
-            cols = required_fields[cat]
-            for col in cols:
+        for cat in (f"_{item}" for item in SIFTS_NEW_CAT):
+            for col in PRIMARY_KEYS[cat]:
                 if any(
                     cif.is_null(x) for x in block.find_values(f"{cat}.{col}")
                 ):
                     raise Exception(
                         f"Data error invalid value (? or .) for required item: {cat}.{col}"
                     )
+        for row in block.find("_atom_site.", ["id", *ATOM_SITE_XREF_ITEMS]):
+            nulls = [cif.is_null(row[i]) for i in range(1, len(row))]
+            if any(nulls) and not all(nulls):
+                raise EntryFailedException(
+                    f"Data error: _atom_site atom {row[0]} has some, but not "
+                    f"all, of the SIFTS items {', '.join(ATOM_SITE_XREF_ITEMS)}"
+                )
 
     def _check_sifts_mmcif(self, sifts_only_cif: Path):
         """Verify that the SIFTS-only mmCIF output file is non-empty.

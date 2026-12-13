@@ -13,14 +13,15 @@ SIFTS_NEW_CAT = [
     "pdbx_sifts_xref_db_segments",
     "pdbx_sifts_xref_db",
 ]
-SIFTS_ATOMSITE_ITEM = [
-    "id",
-    "pdbx_label_index",
+# The _atom_site items that map an atom to UniProt: all set, or all null for
+# an atom that doesn't map
+ATOM_SITE_XREF_ITEMS = [
     "pdbx_sifts_xref_db_name",
     "pdbx_sifts_xref_db_acc",
     "pdbx_sifts_xref_db_num",
     "pdbx_sifts_xref_db_res",
 ]
+SIFTS_ATOMSITE_ITEM = ["id", "pdbx_label_index", *ATOM_SITE_XREF_ITEMS]
 
 
 # New mmcif categories introduced with their respective items
