@@ -254,6 +254,14 @@ The pre-commit hooks keep generated files in sync:
 
 EMBL-EBI PDBe team: Adam Bellaiche, Preeti Choudhary, Sreenath Sasidharan Nair, Jennifer Fleming, Sameer Velankar
 
+## Publications
+
+- Bellaiche, A., Choudhary, P., Nair, S., Harrus, D., Yu, C. W., Tanweer, S. A., Evans, G. L., Lo, S. W., Martin, M. J., Fleming, J. R., & Velankar, S. (2026). PDBe‐SIFTS: An open‐source tool for Structure Integration with Function, Taxonomy, and Sequences, featuring improved alignment, scoring scheme, and accelerated search. Protein Science, 35(11). https://doi.org/10.1002/pro.70819
+
+- Dana, J. M., Gutmanas, A., Tyagi, N., Qi, G., O’Donovan, C., Martin, M., & Velankar, S. (2018). SIFTS: updated Structure Integration with Function, Taxonomy and Sequences resource allows 40-fold increase in coverage of structure-based annotations for proteins. Nucleic Acids Research, 47(D1), D482–D489. https://doi.org/10.1093/nar/gky1114
+
+- Velankar, S., Dana, J. M., Jacobsen, J., van Ginkel, G., Gane, P. J., Luo, J., Oldfield, T. J., O’Donovan, C., Martin, M.-J., & Kleywegt, G. J. (2012). SIFTS: Structure Integration with Function, Taxonomy and Sequences resource. Nucleic Acids Research, 41(D1), D483–D489. https://doi.org/10.1093/nar/gks1258
+
 ## License
 
 Apache-2.0
