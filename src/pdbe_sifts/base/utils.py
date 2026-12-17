@@ -31,7 +31,7 @@ UNIPROT_REGEX = (
 )
 UNIPROT_API_BASE_URL = "https://rest.uniprot.org/uniprotkb"
 
-_DOWNLOAD_ATTEMPTS = 5
+_DOWNLOAD_ATTEMPTS = 10
 
 _ENTRY_ID_RE = re.compile(r"\A[a-zA-Z0-9][a-zA-Z0-9_-]{0,63}\Z")
 
