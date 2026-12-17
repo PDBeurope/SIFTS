@@ -28,7 +28,7 @@ Optional arguments:
 ## Usage of `download_prereqs`:
 
 ```
-pdbe_sifts download_prereqs [-h] [--unp-pdb-xref] [--ncbi-tax-db] [--ccd] [--force]
+pdbe_sifts download_prereqs [-h] [--unp-pdb-xref] [--ncbi-tax-db] [--ccd] [--force] [--progress]
 ```
 Downloads the SIFTS prerequisite files.
 
@@ -38,6 +38,7 @@ Optional arguments of `download_prereqs`:
 - `--ncbi-tax-db`: SIFTS NCBI taxonomy database, through ETE4 toolkit.
 - `--ccd`: SIFTS Complete Chemical Component Dictionary, components.cif, from PDBe FTP.
 - `--force`: Overwrite existing files.
+- `--progress`: Show progress bars on stderr while downloading files.
 
 ## Usage of `prepare_build_db`:
 
@@ -192,9 +193,13 @@ Required arguments of `db_load`:
 ## Usage of `update_ccd_mapping`:
 
 ```
-pdbe_sifts update_ccd_mapping [-h]
+pdbe_sifts update_ccd_mapping [-h] [--progress]
 ```
 Check whether the remote CCD file is newer than the cached three_to_one_letter_mapping.csv and regenerate it if so.
+
+Optional arguments of `update_ccd_mapping`:
+
+- `--progress`: Show a progress bar on stderr while downloading the CCD.
 
 ## Usage of `sifts2mmcif`:
 

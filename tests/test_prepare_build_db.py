@@ -204,7 +204,7 @@ def remote(mocker):
     downloads = []
     metalink_requests = []
 
-    def download(url, output_file, md5=None, progress=False):
+    def download(url, output_file, *, md5=None, progress=False):
         name = url.rsplit("/", 1)[1]
         if name == "RELEASE.metalink":
             metalink_requests.append(url)

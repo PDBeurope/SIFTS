@@ -258,6 +258,11 @@ def build_parser() -> argparse.ArgumentParser:
     download_parser.add_argument(
         "--force", action="store_true", help="Overwrite existing files."
     )
+    download_parser.add_argument(
+        "--progress",
+        action="store_true",
+        help=("Show progress bars on stderr while downloading files."),
+    )
 
     ######### PREPARE BUILD DATABASE INPUTS
     prepare_build_db_parser = add_command(
@@ -586,12 +591,17 @@ def build_parser() -> argparse.ArgumentParser:
     )
 
     ######### UPDATE CCD MAPPING
-    add_command(
+    update_ccd_parser = add_command(
         "update_ccd_mapping",
         summary=(
             "Check whether the remote CCD file is newer than the cached "
             "three_to_one_letter_mapping.csv and regenerate it if so."
         ),
+    )
+    update_ccd_parser.add_argument(
+        "--progress",
+        action="store_true",
+        help="Show a progress bar on stderr while downloading the CCD.",
     )
 
     ######### SIFTS → mmCIF
@@ -739,7 +749,9 @@ def _run_command(
             )
 
             tsv_path = downloads_dir / "uniprot_pdb.tsv.gz"
-            download_uniprot_pdb_tsv(tsv_path, force=args.force)
+            download_uniprot_pdb_tsv(
+                dest=tsv_path, force=args.force, progress=args.progress
+            )
             logger.info("Building pdb_xref DuckDB index...")
             build_uniprot_pdb_duckdb(tsv_path, db_path, force=args.force)
 
@@ -791,7 +803,9 @@ def _run_command(
                 return
 
             generate_mapping_to_cache(
-                DEFAULT_CCD_URL, three_to_one_letter_mapping_file
+                DEFAULT_CCD_URL,
+                three_to_one_letter_mapping_file,
+                progress=args.progress,
             )
 
             logger.info(
@@ -928,7 +942,9 @@ def _run_command(
                 remote_date.isoformat(),
             )
             generate_mapping_to_cache(
-                DEFAULT_CCD_URL, three_to_one_letter_mapping_file
+                DEFAULT_CCD_URL,
+                three_to_one_letter_mapping_file,
+                progress=args.progress,
             )
             logger.info(
                 "CCD mapping updated at %s", three_to_one_letter_mapping_file

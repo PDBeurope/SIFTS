@@ -341,10 +341,13 @@ class SiftsAction(argparse.Action):
         setattr(namespace, self.dest, values)
 
 
-def download_uniprot_pdb_tsv(dest: Path, force: bool = False) -> Path:
+def download_uniprot_pdb_tsv(
+    dest: Path, force: bool = False, progress: bool = False
+) -> Path:
     """Download the EBI SIFTS uniprot_pdb.tsv.gz to *dest*.
 
-    Skips the download if the file already exists and *force* is False.
+    Skips the download if the file already exists and *force* is False. With
+    *progress*, a progress bar on stderr shows the download.
     """
     if dest.exists() and not force:
         logger.info(
@@ -352,7 +355,9 @@ def download_uniprot_pdb_tsv(dest: Path, force: bool = False) -> Path:
         )
         return dest
     dest.parent.mkdir(parents=True, exist_ok=True)
-    download_file_from_url(UNIPROT_PDB_TSV_URL, str(dest))
+    download_file_from_url(
+        url=UNIPROT_PDB_TSV_URL, output_file=str(dest), progress=progress
+    )
     return dest
 
 
@@ -408,7 +413,11 @@ def _content_length(response: requests.Response) -> int | None:
 
 
 def download_file_from_url(
-    url: str, output_file: str, md5: str | None = None, progress: bool = False
+    url: str,
+    output_file: str,
+    *,
+    md5: str | None = None,
+    progress: bool = False,
 ) -> None:
     """
     Downloads a file from a URL. Retries up to 5 times with exponential

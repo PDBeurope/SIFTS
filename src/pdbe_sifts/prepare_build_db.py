@@ -121,7 +121,11 @@ def prepare_build_db(
             progress=progress,
         )
     tax_mapping_path = Path(output_tax_mapping)
-    write_uniprot_tax_mapping(fasta_path, tax_mapping_path, progress=progress)
+    write_uniprot_tax_mapping(
+        fasta_path=fasta_path,
+        output_tax_mapping=tax_mapping_path,
+        progress=progress,
+    )
     return fasta_path, tax_mapping_path
 
 
@@ -258,7 +262,10 @@ def download_uniprot_fasta(
             part = _staging_path(output_path, label=release_file.name)
             parts.append(part)
             download_file_from_url(
-                release_file.url, part, md5=release_file.md5, progress=progress
+                url=release_file.url,
+                output_file=part,
+                md5=release_file.md5,
+                progress=progress,
             )
         staged = _join_parts(parts, output_path)
         _install_fasta(staged, output_path)
