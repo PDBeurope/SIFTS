@@ -18,18 +18,12 @@ only some of them, pass one or more of:
 - `--ccd`: the Chemical Component Dictionary, to generate the three-to-one
   letter mapping
 
-Files that already exist are skipped. Pass `--force` to download them again.
+Files that already exist are skipped, except the three-to-one letter mapping:
+the CCD changes more often than the other prerequisites, so `--ccd` checks
+whether PDBe has published a newer CCD and regenerates the mapping if so.
+Pass `--force` to download everything again.
 
 Pass `--progress` to show a progress bar for file downloads.
-
-The CCD changes more often than the other prerequisites. To refresh the
-three-to-one letter mapping only when PDBe has published a newer CCD, run:
-
-```bash
-pdbe_sifts update_ccd_mapping
-```
-
-It also accepts `--progress`.
 
 ## Reference sequences
 

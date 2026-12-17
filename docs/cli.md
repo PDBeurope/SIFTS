@@ -36,7 +36,7 @@ Optional arguments of `download_prereqs`:
 
 - `--unp-pdb-xref`: SIFTS UniProt to PDB cross-reference file, uniprot_pdb.tsv.gz, from PDBe FTP.
 - `--ncbi-tax-db`: SIFTS NCBI taxonomy database, through ETE4 toolkit.
-- `--ccd`: SIFTS Complete Chemical Component Dictionary, components.cif, from PDBe FTP.
+- `--ccd`: SIFTS Complete Chemical Component Dictionary, components.cif, from PDBe FTP, to generate the three-to-one letter mapping. An existing mapping is regenerated only when PDBe has published a newer CCD, or when using --force.
 - `--force`: Overwrite existing files.
 - `--progress`: Show progress bars on stderr while downloading files.
 
@@ -189,17 +189,6 @@ Required arguments of `db_load`:
 
 - `-i INPUT_DIR`, `--input-dir INPUT_DIR`: Directory containing the {entry}_seg.csv.gz and {entry}_res.csv.gz files written by the segments command.
 - `-d DUCKDB`, `--duckdb DUCKDB`: Path to the DuckDB file.
-
-## Usage of `update_ccd_mapping`:
-
-```
-pdbe_sifts update_ccd_mapping [-h] [--progress]
-```
-Check whether the remote CCD file is newer than the cached three_to_one_letter_mapping.csv and regenerate it if so.
-
-Optional arguments of `update_ccd_mapping`:
-
-- `--progress`: Show a progress bar on stderr while downloading the CCD.
 
 ## Usage of `sifts2mmcif`:
 

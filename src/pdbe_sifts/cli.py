@@ -253,7 +253,12 @@ def build_parser() -> argparse.ArgumentParser:
     download_parser.add_argument(
         "--ccd",
         action="store_true",
-        help="SIFTS Complete Chemical Component Dictionary, components.cif, from PDBe FTP.",
+        help=(
+            "SIFTS Complete Chemical Component Dictionary, components.cif, "
+            "from PDBe FTP, to generate the three-to-one letter mapping. "
+            "An existing mapping is regenerated only when PDBe has published "
+            "a newer CCD, or when using --force."
+        ),
     )
     download_parser.add_argument(
         "--force", action="store_true", help="Overwrite existing files."
@@ -590,20 +595,6 @@ def build_parser() -> argparse.ArgumentParser:
         help="Path to the DuckDB file.",
     )
 
-    ######### UPDATE CCD MAPPING
-    update_ccd_parser = add_command(
-        "update_ccd_mapping",
-        summary=(
-            "Check whether the remote CCD file is newer than the cached "
-            "three_to_one_letter_mapping.csv and regenerate it if so."
-        ),
-    )
-    update_ccd_parser.add_argument(
-        "--progress",
-        action="store_true",
-        help="Show a progress bar on stderr while downloading the CCD.",
-    )
-
     ######### SIFTS → mmCIF
     sifts2mmcif_parser = add_command(
         "sifts2mmcif",
@@ -789,28 +780,47 @@ def _run_command(
             download_ncbi_taxdump()
 
         if args.ccd or download_all:
-            logger.info("Generating CCD three-to-one letter mapping …")
             from pdbe_sifts.mmcif.generate_ccd_mapping import (
                 DEFAULT_CCD_URL,
                 generate_mapping_to_cache,
+                get_cached_ccd_date,
+                get_remote_ccd_date,
             )
 
-            if three_to_one_letter_mapping_file.exists() and not args.force:
-                logger.info(
-                    "CCD mapping already present at %s — skipping download",
-                    three_to_one_letter_mapping_file,
+            def download_ccd_mapping():
+                if three_to_one_letter_mapping_file.exists() and not args.force:
+                    readme_path = three_to_one_letter_mapping_file.with_suffix(
+                        ".README"
+                    )
+                    cached_date = get_cached_ccd_date(readme_path)
+                    remote_date = get_remote_ccd_date(DEFAULT_CCD_URL)
+                    if cached_date is not None and remote_date <= cached_date:
+                        logger.info(
+                            "CCD mapping is already up-to-date "
+                            "(cached: %s, remote: %s) — skipping download",
+                            cached_date.isoformat(),
+                            remote_date.isoformat(),
+                        )
+                        return
+                    logger.info(
+                        "Updating CCD mapping (cached: %s, remote: %s)",
+                        cached_date.isoformat() if cached_date else "unknown",
+                        remote_date.isoformat(),
+                    )
+
+                logger.info("Generating CCD three-to-one letter mapping …")
+                release_date = generate_mapping_to_cache(
+                    url=DEFAULT_CCD_URL,
+                    csv_path=three_to_one_letter_mapping_file,
+                    progress=args.progress,
                 )
-                return
+                logger.info(
+                    "CCD mapping written to %s (CCD release: %s)",
+                    three_to_one_letter_mapping_file,
+                    release_date.isoformat(),
+                )
 
-            generate_mapping_to_cache(
-                DEFAULT_CCD_URL,
-                three_to_one_letter_mapping_file,
-                progress=args.progress,
-            )
-
-            logger.info(
-                f"CCD mapping written to {three_to_one_letter_mapping_file}"
-            )
+            download_ccd_mapping()
 
     elif args.command == "prepare_build_db":
         from pdbe_sifts.prepare_build_db import prepare_build_db
@@ -924,37 +934,6 @@ def _run_command(
         finally:
             conn.close()
         logger.info("Done.")
-
-    elif args.command == "update_ccd_mapping":
-        from pdbe_sifts.mmcif.generate_ccd_mapping import (
-            DEFAULT_CCD_URL,
-            generate_mapping_to_cache,
-            get_cached_ccd_date,
-            get_remote_ccd_date,
-        )
-
-        readme_path = three_to_one_letter_mapping_file.with_suffix(".README")
-        cached_date = get_cached_ccd_date(readme_path)
-        remote_date = get_remote_ccd_date(DEFAULT_CCD_URL)
-        if cached_date is None or remote_date > cached_date:
-            logger.info(
-                "Updating CCD mapping (remote: %s) …",
-                remote_date.isoformat(),
-            )
-            generate_mapping_to_cache(
-                DEFAULT_CCD_URL,
-                three_to_one_letter_mapping_file,
-                progress=args.progress,
-            )
-            logger.info(
-                "CCD mapping updated at %s", three_to_one_letter_mapping_file
-            )
-        else:
-            logger.info(
-                "CCD mapping is already up-to-date (cached: %s, remote: %s).",
-                cached_date.isoformat(),
-                remote_date.isoformat(),
-            )
 
     elif args.command == "sifts2mmcif":
         from gemmi import cif as gcif

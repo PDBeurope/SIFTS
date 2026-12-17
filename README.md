@@ -132,7 +132,6 @@ for every option.
 | `pdbe_sifts sequence_match` | Align structure sequences against the reference database and score the hits into DuckDB |
 | `pdbe_sifts segments` | Generate SIFTS segment and residue mappings for a **single** mmCIF entry |
 | `pdbe_sifts db_load` | Bulk-load the segment and residue CSV files into DuckDB |
-| `pdbe_sifts update_ccd_mapping` | Regenerate the CCD three-to-one letter mapping if a newer CCD is available |
 | `pdbe_sifts sifts2mmcif` | Write the SIFTS mappings into an mmCIF file |
 | `pdbe_sifts seq2seq` | Align the canonical deposited sequence against the coordinate sequence |
 

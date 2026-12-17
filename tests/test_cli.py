@@ -412,6 +412,66 @@ def test_download_prereqs_builds_missing_taxa_db(
     assert ncbi_taxa.called is built
 
 
+@pytest.mark.parametrize(
+    ("have_csv", "cached", "remote", "force", "checked", "generated"),
+    [
+        # Nothing on disk: download without asking the server for its date
+        (False, None, "2026-01-02", False, False, True),
+        # A newer CCD is available
+        (True, "2026-01-01", "2026-01-02", False, True, True),
+        # Up to date
+        (True, "2026-01-02", "2026-01-02", False, True, False),
+        # The README sidecar is missing or has no date
+        (True, None, "2026-01-02", False, True, True),
+        # --force regenerates without checking the date
+        (True, "2026-01-02", "2026-01-02", True, False, True),
+    ],
+)
+def test_download_prereqs_ccd_updates_when_newer(
+    tmp_path, monkeypatch, have_csv, cached, remote, force, checked, generated
+):
+    from datetime import datetime, timezone
+
+    from pdbe_sifts.mmcif import generate_ccd_mapping
+
+    def as_date(value):
+        return datetime.fromisoformat(value).replace(tzinfo=timezone.utc)
+
+    csv_path = config.Settings(base_dir=tmp_path).three_to_one_csv
+    if have_csv:
+        csv_path.parent.mkdir(parents=True)
+        csv_path.touch()
+
+    get_remote = MagicMock(return_value=as_date(remote))
+    generate = MagicMock(return_value=as_date(remote))
+    monkeypatch.setattr(
+        generate_ccd_mapping,
+        "get_cached_ccd_date",
+        lambda path: as_date(cached) if cached else None,
+    )
+    monkeypatch.setattr(generate_ccd_mapping, "get_remote_ccd_date", get_remote)
+    monkeypatch.setattr(
+        generate_ccd_mapping, "generate_mapping_to_cache", generate
+    )
+    monkeypatch.setattr(
+        sys,
+        "argv",
+        [
+            "pdbe_sifts",
+            "--base-dir",
+            str(tmp_path),
+            "download_prereqs",
+            "--ccd",
+            *(["--force"] if force else []),
+        ],
+    )
+
+    cli.main()
+
+    assert get_remote.called is checked
+    assert generate.called is generated
+
+
 # ── Errors are reported without a traceback ───────────────────────────────────
 
 

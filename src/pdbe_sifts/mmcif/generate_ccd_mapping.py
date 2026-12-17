@@ -92,7 +92,7 @@ def generate_mapping_to_cache(
     url: str = DEFAULT_CCD_URL,
     csv_path: Path | None = None,
     progress: bool = False,
-):
+) -> datetime:
     """Download the CCD CIF file and regenerate the three-to-one mapping CSV.
 
     Writes the CSV to *csv_path* and a README sidecar recording the source date.
@@ -104,6 +104,9 @@ def generate_mapping_to_cache(
         csv_path: Destination path for the CSV. When None, the configured
             path is used (see ``get_conf_three_to_one_csv_path``).
         progress: Show a progress bar on stderr while downloading the CCD.
+
+    Returns:
+        The release date of the CCD, from its Last-Modified header.
     """
     if csv_path is None:
         from pdbe_sifts.config import get_conf_three_to_one_csv_path
@@ -129,6 +132,7 @@ def generate_mapping_to_cache(
     readme_path.write_text(
         f"Generated: {remote_date.isoformat()}\nSource: {url}\n"
     )
+    return remote_date
 
 
 def main():
