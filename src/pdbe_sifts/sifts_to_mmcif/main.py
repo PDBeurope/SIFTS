@@ -482,9 +482,9 @@ class ExportSIFTSTommCIF:
             f"""
             Input CIF: {orig_updated_cif}
             Output files:
-            UPDATED_MMCIF: {self.sifts_updated_cif}
-            SIFTS_ONLY: {self.sifts_only_cif}
-            DELTA_MAPPINGS: {self.sifts_delta_csv}
+            - UPDATED_MMCIF: {self.sifts_updated_cif}
+            - SIFTS_ONLY: {self.sifts_only_cif}
+            - DELTA_MAPPINGS: {self.sifts_delta_csv}
         """
         )
         return (orig_updated_cif, self.sifts_updated_cif, self.sifts_only_cif)

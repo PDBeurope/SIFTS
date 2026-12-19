@@ -10,7 +10,6 @@ from pathlib import Path
 from uuid import uuid4
 from xml.etree import ElementTree
 
-import funcy
 import requests
 from dateutil.relativedelta import WE, relativedelta
 from requests.adapters import HTTPAdapter
@@ -32,6 +31,10 @@ UNIPROT_REGEX = (
 UNIPROT_API_BASE_URL = "https://rest.uniprot.org/uniprotkb"
 
 _DOWNLOAD_ATTEMPTS = 10
+_HTTP_RETRIES = 5
+# (connect, read) in seconds. The read timeout is the longest the server may
+# go without sending any bytes, not a limit on the whole request.
+_HTTP_TIMEOUT = (60, 240)
 
 _ENTRY_ID_RE = re.compile(r"\A[a-zA-Z0-9][a-zA-Z0-9_-]{0,63}\Z")
 
@@ -171,18 +174,11 @@ def fetch_uniprot_file(
         raise
 
 
-@funcy.retry(
-    3,
-    timeout=lambda a: 0.1**a,
-    errors=(
-        requests.exceptions.RequestException,
-        requests.exceptions.ReadTimeout,
-    ),
-)
 def _unp_file_checks(file_type: str, filename: str, unp_file: Path) -> None:
     """Fetch a UniProt file from the REST API and save it to the cache.
 
-    Retries up to 3 times on network errors with exponential back-off.
+    Retries on network errors and transient HTTP errors, see
+    :func:`get_with_retries`.
 
     Args:
         file_type: One of ``"xml"``, ``"json"``, or ``"fasta"``.
@@ -196,7 +192,7 @@ def _unp_file_checks(file_type: str, filename: str, unp_file: Path) -> None:
     """
     url = f"{UNIPROT_API_BASE_URL}/{filename}"
     logger.info(f"Fetching {url}")
-    r = requests.get(url, timeout=5)
+    r = get_with_retries(url)
 
     if r.status_code in [404, 400]:
         raise AccessionNotFound(f"Uniprot entry {url} not found")
@@ -412,6 +408,71 @@ def _content_length(response: requests.Response) -> int | None:
     return int(length)
 
 
+def retrying_session() -> requests.Session:
+    """A session that retries up to ``_HTTP_RETRIES`` times with exponential
+    backoff on connection errors and on HTTP 408, 429, 500, 502, 503 and 504
+    (honouring Retry-After).
+    """
+    adapter = HTTPAdapter(
+        max_retries=Retry(
+            total=_HTTP_RETRIES,
+            backoff_factor=1,
+            status_forcelist=[408, 429, 500, 502, 503, 504],
+        )
+    )
+    s = requests.Session()
+    s.mount("https://", adapter)
+    s.mount("http://", adapter)
+    return s
+
+
+def get_with_retries(url: str) -> requests.Response:
+    """GET ``url`` and read the whole body, retrying on failures.
+
+    Requests are retried as in :func:`retrying_session`. If the connection
+    drops while the body is read, the request is made again, up to
+    ``_DOWNLOAD_ATTEMPTS`` times.
+
+    Error statuses that are not retried, such as 404, are returned rather
+    than raised: check ``status_code`` or call ``raise_for_status``. Retried
+    statuses (408, 429, 5xx) raise ``requests.exceptions.RetryError`` once
+    the retries run out.
+    """
+    with retrying_session() as s:
+        for attempt in range(1, _DOWNLOAD_ATTEMPTS + 1):
+            r = s.get(url, stream=True, timeout=_HTTP_TIMEOUT)
+            try:
+                # With stream=True, reading .content downloads the body. Do
+                # it here so a connection that drops mid-body is retried.
+                _ = r.content
+                return r
+            except (
+                requests.exceptions.ChunkedEncodingError,
+                requests.exceptions.ConnectionError,
+            ) as e:
+                r.close()
+                if attempt == _DOWNLOAD_ATTEMPTS:
+                    raise
+                delay = 2 ** (attempt - 1)
+                logger.warning(
+                    f"Reading {url} failed ({e}); retrying in {delay}s"
+                )
+                time.sleep(delay)
+
+
+def head_with_retries(url: str) -> requests.Response:
+    """HEAD ``url``, following redirects and retrying as in
+    :func:`retrying_session`.
+
+    Error statuses that are not retried, such as 404, are returned rather
+    than raised: check ``status_code`` or call ``raise_for_status``. Retried
+    statuses (408, 429, 5xx) raise ``requests.exceptions.RetryError`` once
+    the retries run out.
+    """
+    with retrying_session() as s:
+        return s.head(url, allow_redirects=True, timeout=_HTTP_TIMEOUT)
+
+
 def download_file_from_url(
     url: str,
     output_file: str,
@@ -424,7 +485,8 @@ def download_file_from_url(
     backoff on network errors and on HTTP 408, 429, 500, 502, 503 and 504
     (honouring Retry-After).
 
-    If the connection drops during the download, it restarts the download.
+    If the connection drops during the download, it restarts the download,
+    up to ``_DOWNLOAD_ATTEMPTS`` times in all.
 
     The data is written to a hidden temporary file in the same directory
     and atomically moved to ``output_file`` only once the download has
@@ -443,16 +505,9 @@ def download_file_from_url(
     output_path = Path(output_file)
     tmp_path = output_path.with_name(f".{output_path.name}.{uuid4().hex}.part")
 
-    adapter = HTTPAdapter(
-        max_retries=Retry(
-            total=5,
-            backoff_factor=1,
-            status_forcelist=[408, 429, 500, 502, 503, 504],
-        )
-    )
     try:
         with (
-            requests.Session() as s,
+            retrying_session() as s,
             open(tmp_path, "xb") as f,
             tqdm(
                 desc=url.rsplit("/", 1)[-1],
@@ -462,10 +517,8 @@ def download_file_from_url(
                 disable=not progress,
             ) as bar,
         ):
-            s.mount("https://", adapter)
-            s.mount("http://", adapter)
             for attempt in range(1, _DOWNLOAD_ATTEMPTS + 1):
-                with s.get(url, stream=True, timeout=(10, 60)) as r:
+                with s.get(url, stream=True, timeout=_HTTP_TIMEOUT) as r:
                     r.raise_for_status()
                     f.seek(0)
                     f.truncate()

@@ -10,7 +10,6 @@ from email.utils import parsedate_to_datetime
 from pathlib import Path
 
 import gemmi
-import requests
 
 from pdbe_sifts.base import utils
 from pdbe_sifts.base.log import logger
@@ -52,18 +51,22 @@ def parse_ccd_file(ccd_cif_file, ccd_mapping_file):
 
 # Path of the CCD cif file from PDBe FTP area
 DEFAULT_CCD_URL = (
-    "http://ftp.ebi.ac.uk/pub/databases/msd/pdbechem_v2/ccd/components.cif"
+    "https://ftp.ebi.ac.uk/pub/databases/msd/pdbechem_v2/ccd/components.cif"
 )
 
 
 def get_remote_ccd_date(url: str = DEFAULT_CCD_URL) -> datetime:
     """Return the Last-Modified datetime of the remote CCD file (UTC-aware).
 
+    Retries on network errors and transient HTTP errors, see
+    :func:`pdbe_sifts.base.utils.head_with_retries`.
+
     Raises:
         ValueError: If the server does not return a Last-Modified header.
-        requests.HTTPError: If the HEAD request fails.
+        requests.RequestException: If the HEAD request still fails after
+            the retries.
     """
-    response = requests.head(url, allow_redirects=True, timeout=30)
+    response = utils.head_with_retries(url)
     response.raise_for_status()
     last_modified = response.headers.get("Last-Modified")
     if not last_modified:

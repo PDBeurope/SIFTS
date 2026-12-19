@@ -7,7 +7,7 @@ import gemmi
 from pdbe_sifts.base.utils import download_file_from_url
 from pdbe_sifts.config import ccd_cache_path
 
-URL = "http://ftp.ebi.ac.uk/pub/databases/msd/pdbechem_v2/ccd/"
+URL = "https://ftp.ebi.ac.uk/pub/databases/msd/pdbechem_v2/ccd/"
 
 
 def get_ccd_file(threeL_res: str) -> str:
