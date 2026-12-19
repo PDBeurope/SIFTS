@@ -12,7 +12,7 @@ Spawned worker processes start with the defaults, so pools that use the
 from dataclasses import dataclass, field, replace
 from pathlib import Path
 
-UNIPROT_PDB_TSV_URL = "http://ftp.ebi.ac.uk/pub/databases/msd/sifts/flatfiles/tsv/uniprot_pdb.tsv.gz"
+UNIPROT_PDB_TSV_URL = "https://ftp.ebi.ac.uk/pub/databases/msd/sifts/flatfiles/tsv/uniprot_pdb.tsv.gz"
 
 
 @dataclass(frozen=True)

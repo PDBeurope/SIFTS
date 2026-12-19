@@ -23,15 +23,15 @@ from pdbe_sifts.base.utils import download_file_from_url
 #: current release, on each mirror listed in ``RELEASE.metalink``.
 UNIPROT_MIRRORS = {
     "ebi": (
-        "http://ftp.ebi.ac.uk/pub/databases/uniprot/current_release/"
+        "https://ftp.ebi.ac.uk/pub/databases/uniprot/current_release/"
         "knowledgebase/complete"
     ),
     "uniprot": (
-        "http://ftp.uniprot.org/pub/databases/uniprot/current_release/"
+        "https://ftp.uniprot.org/pub/databases/uniprot/current_release/"
         "knowledgebase/complete"
     ),
     "expasy": (
-        "http://ftp.expasy.org/databases/uniprot/current_release/"
+        "https://ftp.expasy.org/databases/uniprot/current_release/"
         "knowledgebase/complete"
     ),
 }
