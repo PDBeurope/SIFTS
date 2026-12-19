@@ -1,7 +1,27 @@
 repos:
-  - repo: https://github.com/astral-sh/ruff-pre-commit
-    rev: v0.4.4
+  - repo: https://github.com/igrr/argparse_to_md.git
+    rev: v0.5.1
     hooks:
-      - id: ruff          # linter (+ auto-fix)
-        args: [--fix]
-      - id: ruff-format   # formatter (équivalent black)
+      - id: argparse_to_md
+        name: docs/cli.md in sync with the argument parser
+        args: [--input=docs/cli.md, --extra-sys-path=src]
+  - repo: local
+    hooks:
+      - id: conda-lock
+        name: conda-lock.yml in sync with pyproject.toml
+        entry: >-
+          conda-lock lock --micromamba -f pyproject.toml -e dev -e docs --check-input-hash
+        language: python
+        additional_dependencies: ["conda-lock==4.1.0"]
+        files: ^(pyproject\.toml|conda-lock\.yml)$
+        pass_filenames: false
+      - id: ruff
+        name: ruff check
+        entry: ruff check --fix
+        language: system
+        types_or: [python, pyi]
+      - id: ruff-format
+        name: ruff format
+        entry: ruff format
+        language: system
+        types_or: [python, pyi]

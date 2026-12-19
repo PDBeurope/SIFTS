@@ -1,0 +1,10 @@
+{#- Link to the class's source on GitHub instead of embedding it. -#}
+{% extends "_base/class.html.jinja" %}
+
+{% block source scoped %}
+  {% if class.source_link %}
+    <p class="mkdocstrings-source-link">
+      <a href="{{ class.source_link }}">Source code</a> in <code>{{ class|source_location }}</code>
+    </p>
+  {% endif %}
+{% endblock source %}

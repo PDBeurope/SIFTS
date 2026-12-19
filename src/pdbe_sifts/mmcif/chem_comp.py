@@ -42,7 +42,7 @@ class ChemCompMapping:
 
     def __init__(self):
         """Load the three-to-one-letter mapping, preferring the user cache over bundled data."""
-        from pdbe_sifts.base.paths import get_conf_three_to_one_csv_path
+        from pdbe_sifts.config import get_conf_three_to_one_csv_path
 
         cache_path = get_conf_three_to_one_csv_path()
         if cache_path and cache_path.exists():

@@ -3,7 +3,17 @@ from unittest.mock import MagicMock
 
 import pytest
 
+from pdbe_sifts import config
+
 DATA_DIR = Path(__file__).parent / "data"
+
+
+@pytest.fixture(autouse=True)
+def reset_settings():
+    """Give every test the default settings, and undo any configure() it calls."""
+    config.configure(config.Settings())
+    yield
+    config.configure(config.Settings())
 
 
 @pytest.fixture

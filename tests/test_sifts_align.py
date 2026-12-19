@@ -11,6 +11,7 @@ from pathlib import Path
 from unittest.mock import MagicMock, patch
 
 import pytest
+
 from pdbe_sifts.sifts_segments_generation import SiftsAlign
 
 DATA_DIR = Path(__file__).parent / "data"
@@ -49,6 +50,38 @@ def test_init_with_db(tmp_path):
     align = SiftsAlign(str(CIF_1CBS), str(tmp_path), db_conn_str=str(DUCKDB))
     assert align.conn is not None
     align.conn.close()
+
+
+def test_context_manager_closes_connection(tmp_path):
+    with SiftsAlign(
+        str(CIF_1CBS), str(tmp_path), db_conn_str=str(DUCKDB)
+    ) as align:
+        conn = align.conn
+        assert conn is not None
+    assert align.conn is None
+    with pytest.raises(Exception, match="closed"):
+        conn.execute("SELECT 1")
+
+
+def test_context_manager_closes_connection_on_error(tmp_path):
+    def fail():
+        raise RuntimeError
+
+    with (
+        pytest.raises(RuntimeError),
+        SiftsAlign(
+            str(CIF_1CBS), str(tmp_path), db_conn_str=str(DUCKDB)
+        ) as align,
+    ):
+        fail()  # Avoid bare raise in a with block to prevent unreachable code warnings
+    assert align.conn is None
+
+
+def test_close_is_idempotent_without_db(tmp_path):
+    align = SiftsAlign(str(CIF_1CBS), str(tmp_path), db_conn_str=None)
+    align.close()
+    align.close()
+    assert align.conn is None
 
 
 def test_init_nf90_mode(tmp_path):

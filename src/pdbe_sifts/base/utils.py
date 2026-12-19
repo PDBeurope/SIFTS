@@ -1,22 +1,27 @@
 #!/usr/bin/env python3
 
 import argparse
+import hashlib
 import os
 import re
+import time
 from datetime import date, datetime
 from pathlib import Path
+from uuid import uuid4
 from xml.etree import ElementTree
 
-import funcy
 import requests
 from dateutil.relativedelta import WE, relativedelta
+from requests.adapters import HTTPAdapter
+from tqdm import tqdm
+from urllib3.util.retry import Retry
 
 from pdbe_sifts.base.exceptions import AccessionNotFound, ObsoleteUniProtError
 from pdbe_sifts.base.log import logger
-from pdbe_sifts.base.paths import (
+from pdbe_sifts.config import (
     UNIPROT_PDB_TSV_URL,
 )
-from pdbe_sifts.base.paths import (
+from pdbe_sifts.config import (
     uniprot_cache_dir as get_uniprot_cache_dir,
 )
 
@@ -24,6 +29,12 @@ UNIPROT_REGEX = (
     r"[OPQ][0-9][A-Z0-9]{3}[0-9]|[A-NR-Z][0-9]([A-Z][A-Z0-9]{2}[0-9]){1,2}"
 )
 UNIPROT_API_BASE_URL = "https://rest.uniprot.org/uniprotkb"
+
+_DOWNLOAD_ATTEMPTS = 10
+_HTTP_RETRIES = 5
+# (connect, read) in seconds. The read timeout is the longest the server may
+# go without sending any bytes, not a limit on the whole request.
+_HTTP_TIMEOUT = (60, 240)
 
 _ENTRY_ID_RE = re.compile(r"\A[a-zA-Z0-9][a-zA-Z0-9_-]{0,63}\Z")
 
@@ -100,7 +111,7 @@ def validate_uniprot_accession(accession: str) -> str:
     (``A0A000B1C2``) formats, plus an optional isoform suffix (``-N``).
     This allowlist prevents CWE-502 / path-traversal attacks that arise
     when the accession is used to construct the on-disk pickle/JSON cache
-    path via :func:`~pdbe_sifts.base.paths.uniprot_cache_dir`.
+    path via :func:`~pdbe_sifts.config.uniprot_cache_dir`.
 
     Args:
         accession: The raw accession string to validate.
@@ -163,18 +174,11 @@ def fetch_uniprot_file(
         raise
 
 
-@funcy.retry(
-    3,
-    timeout=lambda a: 0.1**a,
-    errors=(
-        requests.exceptions.RequestException,
-        requests.exceptions.ReadTimeout,
-    ),
-)
 def _unp_file_checks(file_type: str, filename: str, unp_file: Path) -> None:
     """Fetch a UniProt file from the REST API and save it to the cache.
 
-    Retries up to 3 times on network errors with exponential back-off.
+    Retries on network errors and transient HTTP errors, see
+    :func:`get_with_retries`.
 
     Args:
         file_type: One of ``"xml"``, ``"json"``, or ``"fasta"``.
@@ -188,7 +192,7 @@ def _unp_file_checks(file_type: str, filename: str, unp_file: Path) -> None:
     """
     url = f"{UNIPROT_API_BASE_URL}/{filename}"
     logger.info(f"Fetching {url}")
-    r = requests.get(url, timeout=5)
+    r = get_with_retries(url)
 
     if r.status_code in [404, 400]:
         raise AccessionNotFound(f"Uniprot entry {url} not found")
@@ -278,7 +282,7 @@ def get_cpu_count() -> int:
     """Return the number of parallel threads to use for internal alignment jobs.
 
     Environment variables (checked in order):
-        SIFTS_N_PROC — override the CPU count (set by segments_batch per worker).
+        SIFTS_N_PROC — override the CPU count.
         Falls back to get_allocated_cpus().
     """
     if "SIFTS_N_PROC" in os.environ:
@@ -333,10 +337,13 @@ class SiftsAction(argparse.Action):
         setattr(namespace, self.dest, values)
 
 
-def download_uniprot_pdb_tsv(dest: Path, force: bool = False) -> Path:
+def download_uniprot_pdb_tsv(
+    dest: Path, force: bool = False, progress: bool = False
+) -> Path:
     """Download the EBI SIFTS uniprot_pdb.tsv.gz to *dest*.
 
-    Skips the download if the file already exists and *force* is False.
+    Skips the download if the file already exists and *force* is False. With
+    *progress*, a progress bar on stderr shows the download.
     """
     if dest.exists() and not force:
         logger.info(
@@ -344,7 +351,9 @@ def download_uniprot_pdb_tsv(dest: Path, force: bool = False) -> Path:
         )
         return dest
     dest.parent.mkdir(parents=True, exist_ok=True)
-    download_file_from_url(UNIPROT_PDB_TSV_URL, str(dest))
+    download_file_from_url(
+        url=UNIPROT_PDB_TSV_URL, output_file=str(dest), progress=progress
+    )
     return dest
 
 
@@ -387,16 +396,160 @@ def build_uniprot_pdb_duckdb(
     return db_path
 
 
-def download_file_from_url(url: str, output_file: str) -> None:
-    """Downloads a file from a URL.
+def _content_length(response: requests.Response) -> int | None:
+    """Return the size of *response*'s body as it is written, if known.
+
+    With a ``Content-Encoding``, the body is decoded while it is read, so
+    ``Content-Length`` (the encoded size) doesn't match the bytes written.
+    """
+    length = response.headers.get("Content-Length")
+    if length is None or response.headers.get("Content-Encoding"):
+        return None
+    return int(length)
+
+
+def retrying_session() -> requests.Session:
+    """A session that retries up to ``_HTTP_RETRIES`` times with exponential
+    backoff on connection errors and on HTTP 408, 429, 500, 502, 503 and 504
+    (honouring Retry-After).
+    """
+    adapter = HTTPAdapter(
+        max_retries=Retry(
+            total=_HTTP_RETRIES,
+            backoff_factor=1,
+            status_forcelist=[408, 429, 500, 502, 503, 504],
+        )
+    )
+    s = requests.Session()
+    s.mount("https://", adapter)
+    s.mount("http://", adapter)
+    return s
+
+
+def get_with_retries(url: str) -> requests.Response:
+    """GET ``url`` and read the whole body, retrying on failures.
+
+    Requests are retried as in :func:`retrying_session`. If the connection
+    drops while the body is read, the request is made again, up to
+    ``_DOWNLOAD_ATTEMPTS`` times.
+
+    Error statuses that are not retried, such as 404, are returned rather
+    than raised: check ``status_code`` or call ``raise_for_status``. Retried
+    statuses (408, 429, 5xx) raise ``requests.exceptions.RetryError`` once
+    the retries run out.
+    """
+    with retrying_session() as s:
+        for attempt in range(1, _DOWNLOAD_ATTEMPTS + 1):
+            r = s.get(url, stream=True, timeout=_HTTP_TIMEOUT)
+            try:
+                # With stream=True, reading .content downloads the body. Do
+                # it here so a connection that drops mid-body is retried.
+                _ = r.content
+                return r
+            except (
+                requests.exceptions.ChunkedEncodingError,
+                requests.exceptions.ConnectionError,
+            ) as e:
+                r.close()
+                if attempt == _DOWNLOAD_ATTEMPTS:
+                    raise
+                delay = 2 ** (attempt - 1)
+                logger.warning(
+                    f"Reading {url} failed ({e}); retrying in {delay}s"
+                )
+                time.sleep(delay)
+
+
+def head_with_retries(url: str) -> requests.Response:
+    """HEAD ``url``, following redirects and retrying as in
+    :func:`retrying_session`.
+
+    Error statuses that are not retried, such as 404, are returned rather
+    than raised: check ``status_code`` or call ``raise_for_status``. Retried
+    statuses (408, 429, 5xx) raise ``requests.exceptions.RetryError`` once
+    the retries run out.
+    """
+    with retrying_session() as s:
+        return s.head(url, allow_redirects=True, timeout=_HTTP_TIMEOUT)
+
+
+def download_file_from_url(
+    url: str,
+    output_file: str,
+    *,
+    md5: str | None = None,
+    progress: bool = False,
+) -> None:
+    """
+    Downloads a file from a URL. Retries up to 5 times with exponential
+    backoff on network errors and on HTTP 408, 429, 500, 502, 503 and 504
+    (honouring Retry-After).
+
+    If the connection drops during the download, it restarts the download,
+    up to ``_DOWNLOAD_ATTEMPTS`` times in all.
+
+    The data is written to a hidden temporary file in the same directory
+    and atomically moved to ``output_file`` only once the download has
+    completed, so ``output_file`` is never left partially written.
 
     Args:
         url (str): URL to download from.
         output_file (str): Path to output file.
+        md5 (str | None): Expected MD5 checksum of the file, as a hex string.
+            When given, the checksum is computed during the download and a
+            mismatch raises ``ValueError`` without writing ``output_file``.
+        progress (bool): Show a progress bar on stderr while downloading.
     """
     logger.info(f"Downloading {url} to {output_file}")
-    with requests.get(url, stream=True) as r:
-        r.raise_for_status()
-        with open(output_file, "wb") as f:
-            for chunk in r.iter_content(chunk_size=8192):
-                f.write(chunk)
+
+    output_path = Path(output_file)
+    tmp_path = output_path.with_name(f".{output_path.name}.{uuid4().hex}.part")
+
+    try:
+        with (
+            retrying_session() as s,
+            open(tmp_path, "xb") as f,
+            tqdm(
+                desc=url.rsplit("/", 1)[-1],
+                unit="B",
+                unit_scale=True,
+                unit_divisor=1024,
+                disable=not progress,
+            ) as bar,
+        ):
+            for attempt in range(1, _DOWNLOAD_ATTEMPTS + 1):
+                with s.get(url, stream=True, timeout=_HTTP_TIMEOUT) as r:
+                    r.raise_for_status()
+                    f.seek(0)
+                    f.truncate()
+                    hasher = hashlib.md5(usedforsecurity=False)
+                    bar.reset(total=_content_length(r))
+                    try:
+                        for chunk in r.iter_content(chunk_size=1024 * 1024):
+                            f.write(chunk)
+                            hasher.update(chunk)
+                            bar.update(len(chunk))
+                        break
+                    except (
+                        requests.exceptions.ChunkedEncodingError,
+                        requests.exceptions.ConnectionError,
+                    ) as e:
+                        if attempt == _DOWNLOAD_ATTEMPTS:
+                            raise
+                        delay = 2 ** (attempt - 1)
+                        logger.warning(
+                            f"Download of {url} interrupted after {f.tell()} "
+                            f"bytes ({e}); restarting in {delay}s"
+                        )
+                time.sleep(delay)
+        if md5 is not None:
+            expected, actual = md5.lower(), hasher.hexdigest()
+            if actual != expected:
+                raise ValueError(
+                    f"MD5 checksum mismatch for {url}: expected {expected}, "
+                    f"got {actual}"
+                )
+        os.replace(tmp_path, output_path)
+    except BaseException:
+        tmp_path.unlink(missing_ok=True)
+        raise
