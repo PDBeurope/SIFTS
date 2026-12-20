@@ -73,8 +73,8 @@ class SiftsAlign:
 
         Args:
             cif_file: Path to the mmCIF file to process (``.cif`` or ``.cif.gz``).
-            out_dir: Root output directory; per-entry CSVs are written to
-                ``{out_dir}/{entry_id}/sifts/``.
+            out_dir: Output directory; the CSVs are written directly into it
+                as ``{entry_id}_seg.csv.gz`` and ``{entry_id}_res.csv.gz``.
             db_conn_str: Path to a DuckDB file produced by ``sequence_match``.
                 Used to retrieve the best UniProt accession per chain.
                 May be combined with *mapping_fasta*; custom mappings override
@@ -147,6 +147,21 @@ class SiftsAlign:
 
         logger.info("Loading chem comp three-letter to one-letter mapping")
         self.cc = ChemCompMapping()
+
+    def close(self) -> None:
+        """Close the DuckDB connection, if one is open.
+
+        Safe to call more than once.
+        """
+        if self.conn is not None:
+            self.conn.close()
+            self.conn = None
+
+    def __enter__(self) -> "SiftsAlign":
+        return self
+
+    def __exit__(self, *exc_info) -> None:
+        self.close()
 
     @log_durations(logger.debug)
     def _ensure_poly_seq_scheme(self, cif_path: str) -> str:
@@ -595,20 +610,18 @@ def run():
         logger.info(f"Derived entry_id '{entry_id}' from mmCIF _entry.id field")
 
     logger.info(vars(args))
-    sifts_align = SiftsAlign(
+    with SiftsAlign(
         cif_input,
         args.output_dir,
         args.duckdb,
         nf90_mode=args.nf90,
         mapping_fasta=args.mapping,
         connectivity_mode=args.connectivity,
-    )
-    try:
-        sifts_align.process_entry(entry_id)
-    except (OSError, ValueError) as exc:
-        parser.error(str(exc))
-    if sifts_align.conn:
-        sifts_align.conn.close()
+    ) as sifts_align:
+        try:
+            sifts_align.process_entry(entry_id)
+        except (OSError, ValueError) as exc:
+            parser.error(str(exc))
 
 
 if __name__ == "__main__":

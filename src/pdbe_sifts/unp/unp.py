@@ -13,19 +13,19 @@ from pathlib import Path
 from typing import Any
 
 import funcy
-import requests
 from funcy.calc import memoize
 from lxml import etree as ElementTree
 from lxml.etree import XMLSyntaxError
 
 from pdbe_sifts.base.exceptions import ObsoleteUniProtError
 from pdbe_sifts.base.log import logger
-from pdbe_sifts.base.paths import uniprot_cache_dir as get_uniprot_cache_dir
 from pdbe_sifts.base.utils import (
     fetch_uniprot_file,
+    get_with_retries,
     safe_join,
     validate_uniprot_accession,
 )
+from pdbe_sifts.config import uniprot_cache_dir as get_uniprot_cache_dir
 
 COLORS = {
     "white": 0,
@@ -139,20 +139,6 @@ def get_unp_object(acc: str) -> "UNP | None":
     return unp
 
 
-def get_annotation_score(accession: str) -> float | None:
-    """
-    Fetch UniProt annotation score one accession.
-    """
-    if not accession:
-        return []
-    url = f"https://rest.uniprot.org/uniprotkb/{accession}?fields=annotation_score"
-    r = requests.get(url, timeout=30)
-    r.raise_for_status()
-    data = r.json()
-    annotation_score = data.get("annotationScore")
-    return annotation_score
-
-
 def fetch_uniprot_batch(accessions: list[str]) -> list[dict]:
     """
     Fetch UniProt info for up to 100 accessions.
@@ -168,7 +154,7 @@ def fetch_uniprot_batch(accessions: list[str]) -> list[dict]:
         "&fields=annotation_score"
     )
 
-    r = requests.get(url, timeout=30)
+    r = get_with_retries(url)
     r.raise_for_status()
     data = r.json()
 

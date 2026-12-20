@@ -122,10 +122,10 @@ def get_coordinate_residues(
         A ``(residues, asym_id)`` tuple where:
 
         * *residues* is a list of dicts — one per unique residue — ordered by
-          ``(auth_seq_id, ins_code)``, each containing keys ``auth_seq_id``,
-          ``ins_code``, ``comp_id``, ``asym_id``, and ``hetero``.
+            ``(auth_seq_id, ins_code)``, each containing keys ``auth_seq_id``,
+            ``ins_code``, ``comp_id``, ``asym_id``, and ``hetero``.
         * *asym_id* is the ``label_asym_id`` shared by all residues in the
-          chain (used to fill unobserved rows); ``""`` when nothing is found.
+            chain (used to fill unobserved rows); ``""`` when nothing is found.
     """
     atom_site = block.get_mmcif_category("_atom_site")
     if not atom_site:
