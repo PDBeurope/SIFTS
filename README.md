@@ -8,7 +8,8 @@ Developed at [EMBL-EBI](https://www.ebi.ac.uk/) by the [PDBe](https://www.ebi.ac
 
 ## What is SIFTS?
 
-SIFTS provides residue-level mappings between structures and sequences. This package automates the full pipeline:
+SIFTS provides residue-level mappings between protein structures and their corresponding sequences. This package
+automates the full pipeline:
 
 1. **Build** a reference sequence database (MMseqs2 or BLASTP)
 2. **Align** structure sequences against it to identify the best match per entity (≥ 90% identity by default) according to the SIFTS scoring function
@@ -17,8 +18,9 @@ SIFTS provides residue-level mappings between structures and sequences. This pac
 5. **Export** mappings back into annotated mmCIF files
 
 The pipeline also works for structures that are not from the PDB and sequences
-that are not from UniProt. Accessions that UniProt doesn't know get a dataset
-score of 0, so their hits are ranked by the adjusted and taxonomy scores.
+that are not from UniProt. Accessions that are not present in UniProt get a
+UNPDatasetProvenanceScore of 0, so their hits are ranked by the adjusted and
+taxonomy scores.
 
 ---
 

@@ -103,7 +103,7 @@ generated from the docstrings. These are the main entry points into it:
 |-------|--------|---------|
 | [`SiftsSequenceMatch`][pdbe_sifts.sifts_sequence_match.SiftsSequenceMatch] | `pdbe_sifts.sifts_sequence_match` | Alignment and scoring pipeline |
 | [`SiftsAlign`][pdbe_sifts.sifts_segments_generation.SiftsAlign] | `pdbe_sifts.sifts_segments_generation` | Per-entry segment and residue mapping |
-| [`FastaBuilder`][pdbe_sifts.sifts_fasta_builder.FastaBuilder] | `pdbe_sifts.sifts_fasta_builder` | Extract sequences from mmCIF files into a FASTA |
+| [`FastaBuilder`][pdbe_sifts.sifts_fasta_builder.FastaBuilder] | `pdbe_sifts.sifts_fasta_builder` | Extract protein sequences from structure model (in mmCIF format) files into a FASTA |
 | [`TargetDb`][pdbe_sifts.sequence_match.target_database.TargetDb] | `pdbe_sifts.sequence_match.target_database` | Build a MMseqs2 or BLAST reference database |
 | [`SiftsDB`][pdbe_sifts.database.sifts_db_wrapper.SiftsDB] | `pdbe_sifts.database.sifts_db_wrapper` | DuckDB schema management and bulk loader |
 | [`ExportSIFTSTommCIF`][pdbe_sifts.sifts_to_mmcif.main.ExportSIFTSTommCIF] | `pdbe_sifts.sifts_to_mmcif.main` | Write SIFTS-annotated mmCIF files |

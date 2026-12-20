@@ -1,8 +1,8 @@
 # Advanced usage
 
 The [quickstart notebook](quickstart.ipynb) runs the pipeline on one PDB entry
-with the default settings. This page covers the options it leaves out. See the
-[CLI reference](cli.md) for every option of every command.
+with the default settings. This page covers all the other available options.
+See the [CLI reference](cli.md) for every option of every command.
 
 The examples run from one directory, which is then `BASE_DIR` for every
 command (see [Working directory](index.md#working-directory)).
@@ -120,9 +120,9 @@ decompressed). `build_db` takes hours and needs hundreds of GB of disk for the
 MMseqs2 index. It also needs about 50 GB of memory while it adds the taxonomy
 mapping: MMseqs2's `createtaxdb` loads the whole mapping, one entry per
 accession, into memory. Run it on a machine with at least 64 GB of RAM.
-`sequence_match` finds more hits per entity, so it makes more
-UniProt API requests (see [UniProt metadata](#uniprot-metadata)). TrEMBL
-hits score lower than Swiss-Prot hits with the same annotation score, so
+`sequence_match` re-ranks MMseqs2/BLAST hits according to SiftsScore per entity,
+so it makes more UniProt API requests (see [UniProt metadata](#uniprot-metadata)).
+TrEMBL hits score lower than Swiss-Prot hits with the same annotation score, so
 Swiss-Prot accessions still rank first when both match.
 
 If the FASTA file is already where you want it and you only need the taxonomy
@@ -138,8 +138,8 @@ It also accepts `--progress`, to show how much of the FASTA file it has read.
 
 Both commands accept plain and gzip-compressed FASTA files. The headers must
 follow the UniProtKB `sp|...` or `tr|...` format and contain `OX=<taxid>`. The
-mapping file has no header and one `ACCESSION<TAB>TAXID` row per compatible
-FASTA header.
+mapping file has no header and contains one `ACCESSION<TAB>TAXID` row per
+compatible FASTA header.
 
 ### Other FASTA header formats
 
@@ -147,12 +147,12 @@ For sequences that are not from UniProtKB, write the taxonomy mapping
 yourself: one `sequence_id<TAB>tax_id` row per sequence, with no header row.
 Pass it to `build_db` with `-t`.
 
-Accessions that UniProt doesn't know get a dataset score of 0, so their hits
-are ranked by the adjusted and taxonomy scores only.
+Accessions that are not present in UniProt get a UNPDatasetProvenanceScore of 0,
+so their hits are ranked by the adjusted and taxonomy scores only.
 
 ## BLASTP instead of MMseqs2
 
-MMseqs2 is the default search tool. To use BLASTP, install BLAST+ (for
+MMseqs2 is the default sequence search tool. To use BLASTP, install BLAST+ (for
 example with `micromamba install -c conda-forge -c bioconda blast`) and pass `--tool blastp`
 to both `build_db` and `sequence_match`:
 
@@ -183,8 +183,9 @@ data when you only search single queries.
 
 ## Many entries
 
-`sequence_match` also takes a text file with one mmCIF path per line, and
-searches all their sequences together:
+`sequence_match` also takes a text file with one structure model file (in mmCIF
+format) path per line, and searches all their sequences together in the target
+sequence database:
 
 ```bash
 pdbe_sifts sequence_match -i entries.txt --threads 8
@@ -205,10 +206,17 @@ done < entries.txt
 pdbe_sifts db_load -i ./segments -d ./mmseqs_entries/hits.duckdb
 ```
 
+The Bash script above is an example that reads each mmCIF file path from
+`entries.txt` and runs `segments`  sequentially, using the same DuckDB database
+and output directory. Users can implement their own parallel processing
+workflows, such as Python-based multiprocessing or Redis-backed job queues, to
+process multiple entries concurrently based on their available computational
+resources.
+
 ## UniProt metadata
 
-The SIFTS score includes a dataset score based on whether each UniProt
-accession is in Swiss-Prot or TrEMBL and on its annotation score.
+The SIFTS score includes a UNPDatasetProvenanceScore based on whether each
+UniProt accession is in Swiss-Prot or TrEMBL and on its annotation score.
 `sequence_match` fetches them from the UniProt REST API for every accession in
 the hits. To skip those requests, pass a CSV file with `--unp-csv-file`:
 
